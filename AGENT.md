@@ -52,6 +52,7 @@ cmake --build build
    - 從 `develop` 開出自己的功能分支
    - 完成後 merge 回 `develop`（或開 PR）
    - `main` 只在 release 時從 `develop` merge
+5. **Git 操作一律由使用者執行**：AI／agent 只負責修改檔案，**不得執行** `git commit`、`git push`、`git merge`。所有版本控制操作由使用者親自完成。
 
 ## Release 規則（main / develop）
 
