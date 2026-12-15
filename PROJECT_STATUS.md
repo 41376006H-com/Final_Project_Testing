@@ -31,41 +31,51 @@
 ### 🎮 feat/game-logic（遊戲邏輯）
 
 - **負責人**：
-- **目前狀態**：🔨 進行中
+- **目前狀態**：🔨 進行中（功能完成，待合併）
 - **本次新增**：
-  - [x] 遊戲狀態機（PLAYING / GAME_OVER，MENU 預留）
+  - [x] 遊戲狀態機（MENU / PLAYING / GAME_OVER，ENTER／SPACE 切換）
   - [x] 計時器（60 秒倒數）與食物定時生成
   - [x] 計分系統（每條食物 +10 分）
   - [x] 主迴圈整合（`main.c`）
+  - [x] 選單畫面（開始／結束／重新開始）
+  - [x] 難度遞增（食物生成間隔 1.5s→3.0s、魚數量 5→12 隨時間平滑增加）
+  - [x] 最高分記錄（`highscore.txt` 檔案持久化，破紀錄時顯示「★ 新紀錄！★」）
+  - [x] 像素風中文字型支援（Ark Pixel Font，中文 UI 正確顯示，字型缺失時退回預設字型）
 - **接下來要做**：
-  - 選單畫面（開始／結束／重新開始）
-  - 難度遞增（食物生成變慢、魚變多）
-  - 最高分記錄
+  - 合併回 `develop`
 
 ### 🎨 feat/art（美術／繪圖）
 
 - **負責人**：
-- **目前狀態**：⏳ 未開始（佔位色塊已可執行）
+- **目前狀態**：🔨 進行中（貼圖版可執行，待合併）
 - **本次新增**：
   - [x] `renderer.c` 繪圖抽象層（封裝 raylib）
   - [x] 佔位色塊：藍＝水、橘＝魚、黃＝食物
+  - [x] 取得 Kenney「Fish Pack」2.0（CC0）素材放入 `assets/sprites/`（含 LICENSE.txt）
+  - [x] `LoadTexture` + `DrawTexturePro` 取代色塊（素材缺失時自動退回色塊）
+  - [x] 魚的游動動畫：七色貼圖、依 `vx` 翻轉朝向、繞中心擺動
+  - [x] 背景圖層：水漸層、沙底圖塊、岩石、海藻搖曳、上升泡泡
 - **接下來要做**：
-  - 取得 2D 免費素材（建議 Kenney.nl，CC0 授權）放入 `assets/sprites/`
-  - 用 `LoadTexture` + `DrawTexturePro` 取代色塊
-  - 魚的游動動畫（sprite sheet）
-  - 背景圖層（水、沙底、泡泡）
+  - 本機建置驗證（目前無 CMake／編譯器，待補工具後測試）
+  - ~~中文字型支援~~（已由 feat/game-logic 引入像素風中文字型解決，見上）
 
 ### 🔊 feat/audio（音效）
 
 - **負責人**：
-- **目前狀態**：⏳ 未開始（介面已預留）
+- **目前狀態**：✅ 完成
 - **本次新增**：
-  - [x] `audio.c` 音效抽象層（`SOUND_EAT`、`SOUND_SPLASH` 識別碼）
-  - [x] 主迴圈已呼叫 `audio_play(SOUND_EAT)`（之後接真實音效）
+  - [x] 音效素材放入 `assets/audio/`：
+    - `eat.wav`：吃食物「卡滋」脆音，**真實錄製**咬薯片（BigSoundBank「Eating potato chips #2」，CC0），以 `tools/trim_wav.c` 裁剪原音 ~8.0s 處大口脆咬、轉 16-bit 並正規化
+    - `splash.wav`：水花，自製合成（`tools/gen_audio.c`）
+    - `bgm.wav`：背景音樂，自製合成（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環，無節奏脈衝）
+  - [x] `audio.c` 以 `LoadSound` / `PlaySound` / `UnloadSound` 實作載入、播放、釋放
+  - [x] 音量控制：`audio_set_volume()`（0.0~1.0，`SetMasterVolume`），按鍵 `-` / `=` 調整
+  - [x] 靜音切換：`audio_toggle_muted()`，按鍵 `M`（靜音時停止 BGM）
+  - [x] BGM 循環：`audio_update()` 每幀偵測，未播放時自動重新播放
+  - [x] 食物生成時播放水花音效；UI 顯示音量／靜音狀態
 - **接下來要做**：
-  - 取得免費音效（吃食物、水花、背景音樂）放入 `assets/audio/`
-  - 用 `LoadSound` / `PlaySound` 實作載入與播放
-  - 加入音量控制與靜音切換
+  - [ ] 音效池化（同時多個同類音效時重疊播放）
+  - [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
 
 ---
 

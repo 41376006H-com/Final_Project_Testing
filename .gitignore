@@ -5,7 +5,11 @@ cmake-build-*/
 # 系統檔案
 .DS_Store
 
-# 編輯器
-.vscode/
+# 遊戲執行期產生檔案（高分紀錄，不進版控）
+highscore.txt
+
+# 編輯器（只保留共用的 c_cpp_properties.json，其他個人設定忽略）
+.vscode/*
+!.vscode/c_cpp_properties.json
 .idea/
 *.swp
