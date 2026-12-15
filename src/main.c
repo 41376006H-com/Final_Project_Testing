@@ -20,7 +20,6 @@
 
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
-#define MAX_ENTITIES  128
 #define MAX_FISH      5
 
 int main(void)
@@ -31,23 +30,18 @@ int main(void)
     Game game;
     game_init(&game);
 
-    /* 物件池：固定大小，用 active 旗標回收 */
-    static Entity entities[MAX_ENTITIES];
-    for (int i = 0; i < MAX_ENTITIES; i++) {
-        entities[i].active = false;
-    }
+    /* 物件池：固定容量，free-index stack 讓 spawn／回收都是 O(1) */
+    static EntityPool pool;
+    entity_pool_init(&pool);
 
     /* 生成初始魚群 */
-    int fishCount = 0;
-    for (int i = 0; i < MAX_ENTITIES && fishCount < MAX_FISH; i++) {
-        if (!entities[i].active) {
-            entity_init(&entities[i], ENTITY_FISH,
+    for (int i = 0; i < MAX_FISH; i++) {
+        Entity *f = entity_pool_spawn(&pool, ENTITY_FISH,
                         (float)GetRandomValue(0, SCREEN_WIDTH - 40),
                         (float)GetRandomValue(SCREEN_HEIGHT / 2, SCREEN_HEIGHT - 60));
-            entities[i].vx = (float)GetRandomValue(-80, 80);
-            entities[i].vy = (float)GetRandomValue(-20, 20);
-            fishCount++;
-        }
+        if (f == NULL) break;   /* 池滿（理論上不會：MAX_FISH 遠小於容量） */
+        f->vx = (float)GetRandomValue(-80, 80);
+        f->vy = (float)GetRandomValue(-20, 20);
     }
 
     /* ===== 主迴圈 ===== */
@@ -57,54 +51,56 @@ int main(void)
         /* 1. 更新遊戲狀態（計時、倒數） */
         game_update(&game, dt);
 
-        /* 2. 定時生成食物（食物落水 → 水花音效） */
+        /* 2. 定時生成食物（物件池 O(1) 取槽；池滿時忽略此次生成） */
         if (game_should_spawn_food(&game)) {
-            for (int i = 0; i < MAX_ENTITIES; i++) {
-                if (!entities[i].active) {
-                    entity_init(&entities[i], ENTITY_FOOD,
-                                (float)GetRandomValue(0, SCREEN_WIDTH - 8), 0.0f);
-                    audio_play(SOUND_SPLASH);
-                    break;
-                }
+            Entity *food = entity_pool_spawn(&pool, ENTITY_FOOD,
+                              (float)GetRandomValue(0, SCREEN_WIDTH - 8), 0.0f);
+            if (food != NULL) {
+                audio_play(SOUND_SPLASH);   /* 食物落水 → 水花音效 */
             }
         }
 
         /* 2.5 音訊：維持 BGM 循環 */
         audio_update();
 
-        /* 3. 更新所有物件 + 邊界處理 */
-        for (int i = 0; i < MAX_ENTITIES; i++) {
-            if (!entities[i].active) continue;
+        /* 3. 更新所有物件 + 邊界處理（迭代掃描 active，容量 128 成本可忽略） */
+        for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+            if (!pool.items[i].active) continue;
 
-            entity_update(&entities[i], dt);
+            /* 魚的 AI：追逐最近食物／隨機游動（只改速度） */
+            if (pool.items[i].type == ENTITY_FISH) {
+                entity_update_ai(&pool.items[i], pool.items, ENTITY_POOL_CAPACITY, dt);
+            }
 
-            if (entities[i].type == ENTITY_FISH) {
+            entity_update(&pool.items[i], dt);
+
+            if (pool.items[i].type == ENTITY_FISH) {
                 /* 魚：左右撞牆反彈，限制在下半部水域 */
-                if (entities[i].x <= 0.0f ||
-                    entities[i].x + entities[i].width >= SCREEN_WIDTH) {
-                    entities[i].vx = -entities[i].vx;
+                if (pool.items[i].x <= 0.0f ||
+                    pool.items[i].x + pool.items[i].width >= SCREEN_WIDTH) {
+                    pool.items[i].vx = -pool.items[i].vx;
                 }
-                if (entities[i].y <= SCREEN_HEIGHT / 2.0f ||
-                    entities[i].y + entities[i].height >= SCREEN_HEIGHT) {
-                    entities[i].vy = -entities[i].vy;
+                if (pool.items[i].y <= SCREEN_HEIGHT / 2.0f ||
+                    pool.items[i].y + pool.items[i].height >= SCREEN_HEIGHT) {
+                    pool.items[i].vy = -pool.items[i].vy;
                 }
-            } else if (entities[i].type == ENTITY_FOOD) {
-                /* 食物：沉到海底就消失 */
-                if (entities[i].y + entities[i].height >= SCREEN_HEIGHT) {
-                    entities[i].active = false;
+            } else if (pool.items[i].type == ENTITY_FOOD) {
+                /* 食物：沉到海底就回收 */
+                if (pool.items[i].y + pool.items[i].height >= SCREEN_HEIGHT) {
+                    entity_pool_free(&pool, i);
                 }
             }
         }
 
         /* 4. 碰撞偵測：魚吃食物 */
-        for (int i = 0; i < MAX_ENTITIES; i++) {
-            if (!entities[i].active || entities[i].type != ENTITY_FISH) continue;
+        for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+            if (!pool.items[i].active || pool.items[i].type != ENTITY_FISH) continue;
 
-            for (int j = 0; j < MAX_ENTITIES; j++) {
-                if (!entities[j].active || entities[j].type != ENTITY_FOOD) continue;
+            for (int j = 0; j < ENTITY_POOL_CAPACITY; j++) {
+                if (!pool.items[j].active || pool.items[j].type != ENTITY_FOOD) continue;
 
-                if (entity_collides(&entities[i], &entities[j])) {
-                    entities[j].active = false;      /* 食物被吃掉 */
+                if (entity_collides(&pool.items[i], &pool.items[j])) {
+                    entity_pool_free(&pool, j);      /* 食物被吃掉 → 回收槽位 */
                     game_on_food_eaten(&game);       /* 計分 */
                     audio_play(SOUND_EAT);           /* 吃食物音效 */
                 }
@@ -126,8 +122,8 @@ int main(void)
         renderer_begin();
         renderer_draw_background();
 
-        for (int i = 0; i < MAX_ENTITIES; i++) {
-            renderer_draw_entity(&entities[i]);
+        for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+            renderer_draw_entity(&pool.items[i]);
         }
 
         renderer_draw_text(TextFormat("分數: %d", game.score), 10, 10, 24, 255, 255, 255);
