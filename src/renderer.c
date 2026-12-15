@@ -13,6 +13,8 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #define FISH_COUNT    7
 #define BUBBLE_COUNT  3
@@ -21,6 +23,9 @@
 #define SAND_COUNT    4
 #define BG_BUBBLES    12   /* 背景上升泡泡數量 */
 #define SAND_TILE     64   /* 沙塊尺寸（正方形） */
+
+#define FONT_FILE     "assets/fonts/ark-pixel-10px-proportional-zh_hant.otf"
+#define FONT_BASE_SIZE 16  /* 字型基底尺寸（DrawTextEx 再依需求縮放） */
 
 /* ===== 貼圖控制代碼 ===== */
 static Texture2D texFish[FISH_COUNT];
@@ -67,6 +72,67 @@ typedef struct {
 static BgBubble bgBubbles[BG_BUBBLES];
 static bool bubblesReady = false;
 
+/* ===== 字型（像素風中文字型，缺失時退回 raylib 預設字型） ===== */
+static Font uiFont = { 0 };
+static bool uiFontReady = false;
+
+/*
+ * 建立 LoadFontEx 所需的 codepoint 清單。
+ * 涵蓋：ASCII 32~126（數字、英文、標點）＋ 本遊戲 UI 用到的中文字。
+ * 中文字若不在字型內，raylib 會以 '?' 取代，不影響其他文字。
+ */
+static int *build_font_codepoints(int *outCount)
+{
+    /* ASCII 32~126 */
+    static const int asciiCount = 95;
+    /* 遊戲 UI 與訊息字串用到的中文字（去重，含全形標點） */
+    static const int cjk[] = {
+        0x4E2D, /* 中 */ 0x5165, /* 入 */ 0x5206, /* 分 */ 0x5230, /* 到 */
+        0x53D6, /* 取 */ 0x53EF, /* 可 */ 0x56DE, /* 回 */ 0x578B, /* 型 */
+        0x584A, /* 塊 */ 0x59CB, /* 始 */ 0x5B57, /* 字 */ 0x5DF2, /* 已 */
+        0x6216, /* 或 */ 0x6232, /* 戲 */ 0x6309, /* 按 */ 0x6574, /* 整 */
+        0x6578, /* 數 */ 0x6587, /* 文 */ 0x65B0, /* 新 */ 0x6642, /* 時 */
+        0x6700, /* 最 */ 0x6750, /* 材 */ 0x6CD5, /* 法 */ 0x6D88, /* 消 */
+        0x7121, /* 無 */ 0x793A, /* 示 */ 0x7D00, /* 紀 */ 0x7D20, /* 素 */
+        0x80FD, /* 能 */ 0x8272, /* 色 */ 0x8A2D, /* 設 */ 0x8ABF, /* 調 */
+        0x8F09, /* 載 */ 0x9000, /* 退 */ 0x904A, /* 遊 */ 0x91CD, /* 重 */
+        0x91CF, /* 量 */ 0x9304, /* 錄 */ 0x958B, /* 開 */ 0x9593, /* 間 */
+        0x975C, /* 靜 */ 0x97F3, /* 音 */ 0x9810, /* 預 */ 0x986F, /* 顯 */
+        0x9935, /* 餵 */ 0x9AD8, /* 高 */ 0x9B5A, /* 魚 */
+        0xFF01, /* ！ */ 0xFF08, /* （ */ 0xFF09, /* ） */ 0xFF0C, /* ， */
+    };
+    int cjkCount = (int)(sizeof(cjk) / sizeof(cjk[0]));
+
+    int total = asciiCount + cjkCount;
+    int *cps = (int *)RL_MALLOC(sizeof(int) * (size_t)total);
+    if (cps == NULL) { *outCount = 0; return NULL; }
+
+    int idx = 0;
+    for (int c = 32; c <= 126; c++) cps[idx++] = c;
+    for (int i = 0; i < cjkCount; i++) cps[idx++] = cjk[i];
+
+    *outCount = total;
+    return cps;
+}
+
+/* 載入像素風中文字型；失敗時保持 uiFontReady=false（退回預設字型） */
+static void load_ui_font(void)
+{
+    int cpCount = 0;
+    int *cps = build_font_codepoints(&cpCount);
+    if (cps == NULL) return;
+
+    uiFont = LoadFontEx(FONT_FILE, FONT_BASE_SIZE, cps, cpCount);
+    RL_FREE(cps);
+
+    if (uiFont.glyphs != NULL) {
+        uiFontReady = true;
+    } else {
+        TraceLog(LOG_WARNING, "renderer: 無法載入字型 %s（退回預設字型，中文可能無法顯示）",
+                 FONT_FILE);
+    }
+}
+
 /* 載入單張貼圖；失敗時 id == 0，呼叫端可偵測 */
 static void load_texture(const char *file, Texture2D *out)
 {
@@ -95,6 +161,8 @@ void renderer_init(int width, int height, const char *title)
     for (int i = 0; i < SEAWEED_COUNT; i++) load_texture(SEAWEED_FILES[i], &texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    load_texture(ROCK_FILES[i], &texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    load_texture(SAND_FILES[i], &texSand[i]);
+
+    load_ui_font();
 
     /* 初始化背景泡泡 */
     for (int i = 0; i < BG_BUBBLES; i++) {
@@ -225,7 +293,29 @@ void renderer_draw_entity(const Entity *e)
 
 void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int g, int b)
 {
-    DrawText(text, x, y, fontSize, (Color){ r, g, b, 255 });
+    Color color = (Color){ r, g, b, 255 };
+    if (uiFontReady) {
+        DrawTextEx(uiFont, text, (Vector2){ (float)x, (float)y },
+                   (float)fontSize, 1.0f, color);
+    } else {
+        DrawText(text, x, y, fontSize, color);
+    }
+}
+
+void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b)
+{
+    Color color = (Color){ r, g, b, 255 };
+    int textWidth;
+
+    if (uiFontReady) {
+        Vector2 spacing = { 1.0f, 1.0f };
+        textWidth = (int)MeasureTextEx(uiFont, text, (float)fontSize, spacing.x).x;
+    } else {
+        textWidth = MeasureText(text, fontSize);
+    }
+
+    int x = (GetScreenWidth() - textWidth) / 2;
+    renderer_draw_text(text, x, y, fontSize, r, g, b);
 }
 
 void renderer_close(void)
@@ -235,6 +325,8 @@ void renderer_close(void)
     for (int i = 0; i < SEAWEED_COUNT; i++) if (texSeaweed[i].id) UnloadTexture(texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    if (texRock[i].id)    UnloadTexture(texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    if (texSand[i].id)    UnloadTexture(texSand[i]);
+
+    if (uiFontReady) UnloadFont(uiFont);
 
     CloseAudioDevice();
     CloseWindow();
