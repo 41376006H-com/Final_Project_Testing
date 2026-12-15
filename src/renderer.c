@@ -24,7 +24,7 @@
 #define BG_BUBBLES    12   /* 背景上升泡泡數量 */
 #define SAND_TILE     64   /* 沙塊尺寸（正方形） */
 
-#define FONT_FILE     "assets/fonts/ark-pixel-10px-proportional-zh_hant.otf"
+#define FONT_FILE     "assets/fonts/fusion-pixel-12px-proportional-zh_tw.otf"
 #define FONT_BASE_SIZE 16  /* 字型基底尺寸（DrawTextEx 再依需求縮放） */
 
 /* ===== 貼圖控制代碼 ===== */
@@ -85,21 +85,36 @@ static int *build_font_codepoints(int *outCount)
 {
     /* ASCII 32~126 */
     static const int asciiCount = 95;
-    /* 遊戲 UI 與訊息字串用到的中文字（去重，含全形標點） */
+    /* 遊戲 UI 與訊息字串用到的非 ASCII 字（去重，含全形標點、符號）。
+     * 注意：新增中文文字時，必須把新字加入此清單，否則不會顯示。 */
     static const int cjk[] = {
-        0x4E2D, /* 中 */ 0x5165, /* 入 */ 0x5206, /* 分 */ 0x5230, /* 到 */
-        0x53D6, /* 取 */ 0x53EF, /* 可 */ 0x56DE, /* 回 */ 0x578B, /* 型 */
-        0x584A, /* 塊 */ 0x59CB, /* 始 */ 0x5B57, /* 字 */ 0x5DF2, /* 已 */
-        0x6216, /* 或 */ 0x6232, /* 戲 */ 0x6309, /* 按 */ 0x6574, /* 整 */
-        0x6578, /* 數 */ 0x6587, /* 文 */ 0x65B0, /* 新 */ 0x6642, /* 時 */
-        0x6700, /* 最 */ 0x6750, /* 材 */ 0x6CD5, /* 法 */ 0x6D88, /* 消 */
-        0x7121, /* 無 */ 0x793A, /* 示 */ 0x7D00, /* 紀 */ 0x7D20, /* 素 */
-        0x80FD, /* 能 */ 0x8272, /* 色 */ 0x8A2D, /* 設 */ 0x8ABF, /* 調 */
-        0x8F09, /* 載 */ 0x9000, /* 退 */ 0x904A, /* 遊 */ 0x91CD, /* 重 */
-        0x91CF, /* 量 */ 0x9304, /* 錄 */ 0x958B, /* 開 */ 0x9593, /* 間 */
-        0x975C, /* 靜 */ 0x97F3, /* 音 */ 0x9810, /* 預 */ 0x986F, /* 顯 */
-        0x9935, /* 餵 */ 0x9AD8, /* 高 */ 0x9B5A, /* 魚 */
-        0xFF01, /* ！ */ 0xFF08, /* （ */ 0xFF09, /* ） */ 0xFF0C, /* ， */
+        0x2190, /* ← */ 0x2192, /* → */ 0x2605, /* ★ */
+        0x3000, /* 　 */ 0x3001, /* 、 */
+        0x4E2D, /* 中 */ 0x4F5C, /* 作 */ 0x4F60, /* 你 */ 0x5165, /* 入 */
+        0x5167, /* 內 */ 0x5168, /* 全 */ 0x5206, /* 分 */ 0x521D, /* 初 */
+        0x5230, /* 到 */ 0x5316, /* 化 */ 0x5361, /* 卡 */ 0x53D6, /* 取 */
+        0x53EF, /* 可 */ 0x559C, /* 喜 */ 0x56DE, /* 回 */ 0x578B, /* 型 */
+        0x584A, /* 塊 */ 0x5927, /* 大 */ 0x5931, /* 失 */ 0x59CB, /* 始 */
+        0x5B57, /* 字 */ 0x5B8C, /* 完 */ 0x5BF6, /* 寶 */ 0x5C0F, /* 小 */
+        0x5DF2, /* 已 */ 0x606D, /* 恭 */ 0x6210, /* 成 */ 0x6216, /* 或 */
+        0x6230, /* 戰 */ 0x6232, /* 戲 */ 0x6309, /* 按 */ 0x64C7, /* 擇 */
+        0x6548, /* 效 */ 0x6557, /* 敗 */ 0x6574, /* 整 */ 0x6578, /* 數 */
+        0x6587, /* 文 */ 0x65B0, /* 新 */ 0x6642, /* 時 */ 0x6700, /* 最 */
+        0x6750, /* 材 */ 0x6A19, /* 標 */ 0x6A58, /* 橘 */ 0x6AFB, /* 櫻 */
+        0x6CD5, /* 法 */ 0x6D88, /* 消 */ 0x7121, /* 無 */ 0x7130, /* 焰 */
+        0x7389, /* 玉 */ 0x756B, /* 畫 */ 0x7684, /* 的 */ 0x76EE, /* 目 */
+        0x793A, /* 示 */ 0x7B2C, /* 第 */ 0x7C89, /* 粉 */ 0x7CFB, /* 系 */
+        0x7D00, /* 紀 */ 0x7D05, /* 紅 */ 0x7D20, /* 素 */ 0x7D71, /* 統 */
+        0x7FE0, /* 翠 */ 0x80FD, /* 能 */ 0x8272, /* 色 */ 0x85CD, /* 藍 */
+        0x8A2D, /* 設 */ 0x8ABF, /* 調 */ 0x8F09, /* 載 */ 0x9000, /* 退 */
+        0x901A, /* 通 */ 0x904A, /* 遊 */ 0x904E, /* 過 */ 0x9054, /* 達 */
+        0x9078, /* 選 */ 0x90E8, /* 部 */ 0x91CF, /* 量 */ 0x9304, /* 錄 */
+        0x958B, /* 開 */ 0x9593, /* 間 */ 0x95DC, /* 關 */ 0x975C, /* 靜 */
+        0x9762, /* 面 */ 0x97F3, /* 音 */ 0x9810, /* 預 */ 0x986F, /* 顯 */
+        0x98DF, /* 食 */ 0x9935, /* 餵 */ 0x9AD8, /* 高 */ 0x9B5A, /* 魚 */
+        0x9F8D, /* 龍 */
+        0xFF01, /* ！ */ 0xFF08, /* （ */ 0xFF09, /* ） */
+        0xFF0C, /* ， */ 0xFF1A, /* ： */
     };
     int cjkCount = (int)(sizeof(cjk) / sizeof(cjk[0]));
 
@@ -148,6 +163,22 @@ static void load_texture(const char *file, Texture2D *out)
 static int fish_texture_index(const Entity *e)
 {
     return (int)(((uintptr_t)e / sizeof(Entity)) % FISH_COUNT);
+}
+
+/* ===== 五種可選魚的外觀顏色（與貼圖色調一致；選魚預覽／色塊退回用） ===== */
+#define FISH_COLOR_COUNT 5   /* 應與 GAME_FISH_COUNT 一致 */
+static const Color FISH_COLORS[FISH_COLOR_COUNT] = {
+    {  70, 130, 220, 255 },  /* 0 藍寶 */
+    { 240, 140,  40, 255 },  /* 1 橘焰 */
+    {  80, 190, 110, 255 },  /* 2 翠玉 */
+    { 240, 130, 180, 255 },  /* 3 粉櫻 */
+    { 220,  70,  70, 255 },  /* 4 紅龍 */
+};
+
+Color renderer_get_fish_color(int skinId)
+{
+    if (skinId < 0 || skinId >= FISH_COLOR_COUNT) skinId = 0;
+    return FISH_COLORS[skinId];
 }
 
 void renderer_init(int width, int height, const char *title)
@@ -246,13 +277,30 @@ void renderer_draw_background(void)
     draw_water_background(GetScreenWidth(), GetScreenHeight(), GetFrameTime());
 }
 
-/* 魚：貼圖 + 依 vx 翻轉 + 游動擺動 */
+/* 魚：貼圖 + 依 vx 翻轉 + 游動擺動；Boss 為深紅佔位色塊 */
 static void draw_fish(const Entity *e)
 {
-    int idx = fish_texture_index(e);
+    /* Boss：深紅色佔位色塊（等美術團隊貼圖） */
+    if (e->isBoss) {
+        DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height,
+                      (Color){ 130, 25, 25, 255 });
+        DrawRectangleLines((int)e->x, (int)e->y, (int)e->width, (int)e->height,
+                           (Color){ 60, 10, 10, 255 });
+        return;
+    }
 
-    if (texFish[idx].id == 0) {  /* 素材不足：退回色塊 */
-        DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height, ORANGE);
+    /* 貼圖索引：玩家魚用所選外觀（skinId），其他魚用槽位雜湊 */
+    int idx;
+    if (e->skinId >= 0 && e->skinId < FISH_COUNT) {
+        idx = e->skinId;
+    } else {
+        idx = fish_texture_index(e);
+    }
+
+    if (texFish[idx].id == 0) {  /* 素材不足：退回色塊（用魚色） */
+        Color c = renderer_get_fish_color(e->skinId >= 0 ? e->skinId
+                                                         : idx % FISH_COLOR_COUNT);
+        DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height, c);
         return;
     }
 
@@ -270,6 +318,14 @@ static void draw_fish(const Entity *e)
 
     /* 旋轉原點＝貼圖中心，擺動才不會偏移 */
     DrawTexturePro(texFish[idx], src, dst, (Vector2){ 32, 32 }, angle, WHITE);
+
+    /* 玩家魚標記：頭頂上方的黃色向下三角形 */
+    if (e->isPlayer) {
+        DrawTriangle((Vector2){ cx, e->y - 22.0f },
+                     (Vector2){ cx - 8.0f, e->y - 34.0f },
+                     (Vector2){ cx + 8.0f, e->y - 34.0f },
+                     (Color){ 255, 220, 80, 255 });
+    }
 }
 
 /* 食物：小顆粒（圓形 + 高光），比色塊更像魚餌 */

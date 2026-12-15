@@ -12,6 +12,7 @@
 #define RENDERER_H
 
 #include <stdbool.h>
+#include "raylib.h"
 #include "entity.h"
 
 /* 初始化視窗與繪圖系統（含字型載入） */
@@ -26,6 +27,13 @@ void renderer_draw_background(void);
 
 /* 繪製物件（Kenney Fish Pack 貼圖，素材缺失時退回色塊） */
 void renderer_draw_entity(const Entity *e);
+
+/*
+ * 取得第 skinId 種魚的外觀顏色（0~4 對應五種 selectable 魚）。
+ * 供選魚畫面預覽色塊使用，確保預覽色與實際魚色一致。
+ * skinId 超出範圍時退回第 0 種。
+ */
+Color renderer_get_fish_color(int skinId);
 
 /* 繪製文字（左上角定位） */
 void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int g, int b);

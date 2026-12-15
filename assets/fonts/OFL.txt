@@ -1,7 +1,7 @@
-Ark Pixel Font
-https://github.com/TakWolf/ark-pixel-font
+Fusion Pixel Font
+https://github.com/TakWolf/fusion-pixel-font
 
-Copyright (c) 2021, TakWolf (https://takwolf.com).
+Copyright (c) 2022, TakWolf (https://takwolf.com).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -94,3 +94,25 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+-----------------------------------------------------------
+NOTICE: Constituent Fonts
+
+Fusion Pixel Font is a stitched (縫合) derivative work built upon
+the following open-source pixel fonts:
+
+- Ark Pixel Font
+  Copyright (c) 2021, TakWolf (https://takwolf.com)
+  Licensed under the SIL Open Font License, Version 1.1
+  https://github.com/TakWolf/ark-pixel-font
+
+- Cubic 11
+  These fonts are free software. Unlimited permission is granted to
+  use, copy, and distribute them, with or without modification, either
+  commercially or noncommercially. THESE FONTS ARE PROVIDED "AS IS"
+  WITHOUT WARRANTY. Derivative works must carry the same license.
+
+- Galmuri
+  Copyright (c) 2019-2025, Lee Minseo (quiple@quiple.dev)
+  Licensed under the SIL Open Font License, Version 1.1
+  https://github.com/quiple/galmuri
