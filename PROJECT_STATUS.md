@@ -60,14 +60,20 @@
 ### 🔊 feat/audio（音效）
 
 - **負責人**：
-- **目前狀態**：⏳ 未開始（介面已預留）
+- **目前狀態**：✅ 完成
 - **本次新增**：
-  - [x] `audio.c` 音效抽象層（`SOUND_EAT`、`SOUND_SPLASH` 識別碼）
-  - [x] 主迴圈已呼叫 `audio_play(SOUND_EAT)`（之後接真實音效）
+  - [x] 音效素材放入 `assets/audio/`：
+    - `eat.wav`：吃食物「卡滋」脆音，**真實錄製**咬薯片（BigSoundBank「Eating potato chips #2」，CC0），以 `tools/trim_wav.c` 裁剪原音 ~8.0s 處大口脆咬、轉 16-bit 並正規化
+    - `splash.wav`：水花，自製合成（`tools/gen_audio.c`）
+    - `bgm.wav`：背景音樂，自製合成（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環，無節奏脈衝）
+  - [x] `audio.c` 以 `LoadSound` / `PlaySound` / `UnloadSound` 實作載入、播放、釋放
+  - [x] 音量控制：`audio_set_volume()`（0.0~1.0，`SetMasterVolume`），按鍵 `-` / `=` 調整
+  - [x] 靜音切換：`audio_toggle_muted()`，按鍵 `M`（靜音時停止 BGM）
+  - [x] BGM 循環：`audio_update()` 每幀偵測，未播放時自動重新播放
+  - [x] 食物生成時播放水花音效；UI 顯示音量／靜音狀態
 - **接下來要做**：
-  - 取得免費音效（吃食物、水花、背景音樂）放入 `assets/audio/`
-  - 用 `LoadSound` / `PlaySound` 實作載入與播放
-  - 加入音量控制與靜音切換
+  - [ ] 音效池化（同時多個同類音效時重疊播放）
+  - [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
 
 ---
 

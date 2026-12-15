@@ -4,9 +4,10 @@
  *
  * 主迴圈流程：
  *   1. game_update()   更新遊戲狀態（計時）
- *   2. 生成食物         依 game_should_spawn_food()
+ *   2. 生成食物         依 game_should_spawn_food()（伴隨水花音效）
  *   3. entity_update() 更新所有物件位置
  *   4. 碰撞偵測         魚吃到食物 → 計分 + 音效
+ *   4.5 音訊控制        M 靜音、- / = 音量、BGM 循環
  *   5. renderer 繪製    背景、物件、UI
  */
 #include <stdio.h>
@@ -52,9 +53,15 @@ int main(void)
 
         /* 2. 定時生成食物（物件池 O(1) 取槽；池滿時忽略此次生成） */
         if (game_should_spawn_food(&game)) {
-            entity_pool_spawn(&pool, ENTITY_FOOD,
+            Entity *food = entity_pool_spawn(&pool, ENTITY_FOOD,
                               (float)GetRandomValue(0, SCREEN_WIDTH - 8), 0.0f);
+            if (food != NULL) {
+                audio_play(SOUND_SPLASH);   /* 食物落水 → 水花音效 */
+            }
         }
+
+        /* 2.5 音訊：維持 BGM 循環 */
+        audio_update();
 
         /* 3. 更新所有物件 + 邊界處理（迭代掃描 active，容量 128 成本可忽略） */
         for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
@@ -95,9 +102,20 @@ int main(void)
                 if (entity_collides(&pool.items[i], &pool.items[j])) {
                     entity_pool_free(&pool, j);      /* 食物被吃掉 → 回收槽位 */
                     game_on_food_eaten(&game);       /* 計分 */
-                    audio_play(SOUND_EAT);           /* 音效（佔位） */
+                    audio_play(SOUND_EAT);           /* 吃食物音效 */
                 }
             }
+        }
+
+        /* 4.5 音訊控制：M 靜音切換、- / = 調整音量 */
+        if (IsKeyPressed(KEY_M)) {
+            audio_toggle_muted();
+        }
+        if (IsKeyPressed(KEY_MINUS) || IsKeyPressed(KEY_KP_SUBTRACT)) {
+            audio_set_volume(audio_get_volume() - 0.1f);
+        }
+        if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) {
+            audio_set_volume(audio_get_volume() + 0.1f);
         }
 
         /* 5. 繪製 */
@@ -110,6 +128,15 @@ int main(void)
 
         renderer_draw_text(TextFormat("分數: %d", game.score), 10, 10, 24, 255, 255, 255);
         renderer_draw_text(TextFormat("時間: %.0f", game.timeLeft), 10, 40, 24, 255, 255, 255);
+
+        /* 音量／靜音狀態提示 */
+        if (audio_is_muted()) {
+            renderer_draw_text("已靜音（按 M 取消）", 10, SCREEN_HEIGHT - 30, 18, 255, 100, 100);
+        } else {
+            renderer_draw_text(TextFormat("音量: %.0f%%（M 靜音、- / = 調整）",
+                                          audio_get_volume() * 100.0f),
+                               10, SCREEN_HEIGHT - 30, 18, 255, 255, 255);
+        }
 
         if (game.state == GAME_STATE_GAME_OVER) {
             renderer_draw_text("時間到！", SCREEN_WIDTH / 2 - 60, SCREEN_HEIGHT / 2 - 20, 40, 255, 255, 255);
