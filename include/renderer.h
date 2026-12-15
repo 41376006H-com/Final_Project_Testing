@@ -1,0 +1,33 @@
+/*
+ * renderer.h - 繪圖抽象層（封裝 raylib）
+ * 分支：feat/art
+ *
+ * 遊戲邏輯不直接呼叫 raylib，
+ * 全部透過此層，方便之後替換素材或實作。
+ */
+#ifndef RENDERER_H
+#define RENDERER_H
+
+#include <stdbool.h>
+#include "entity.h"
+
+/* 初始化視窗與繪圖系統 */
+void renderer_init(int width, int height, const char *title);
+
+/* 一幀的開始與結束 */
+void renderer_begin(void);
+void renderer_end(void);
+
+/* 繪製背景（水） */
+void renderer_draw_background(void);
+
+/* 繪製物件（目前為佔位色塊，之後換成 sprite） */
+void renderer_draw_entity(const Entity *e);
+
+/* 繪製文字 */
+void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int g, int b);
+
+/* 關閉視窗與音訊裝置 */
+void renderer_close(void);
+
+#endif /* RENDERER_H */
