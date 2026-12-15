@@ -52,3 +52,19 @@ cmake --build build
    - 從 `develop` 開出自己的功能分支
    - 完成後 merge 回 `develop`（或開 PR）
    - `main` 只在 release 時從 `develop` merge
+
+## Release 規則（main / develop）
+
+1. `main` **只接受**來自 `develop` 的 release merge，**禁止直接 commit 到 main**。
+2. merge 回 main 時一定要打 tag：`git tag -a v0.1 -m "第一個穩定版"`。
+3. merge 前確認：編譯通過 + 遊戲能玩 + `PROJECT_STATUS.md` 已更新。
+4. 使用 `git merge --no-ff develop` 保留合併節點，方便在 git graph 看出 Release。
+
+### Release 操作範例
+
+```bash
+git checkout main
+git merge --no-ff develop -m "release: v0.1"
+git tag -a v0.1 -m "第一個穩定版"
+```
+
