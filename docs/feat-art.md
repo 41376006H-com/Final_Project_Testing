@@ -10,10 +10,10 @@
 ## 任務清單
 - [x] renderer 繪圖抽象層（封裝 raylib）
 - [x] 佔位色塊：藍＝水、橘＝魚、黃＝食物
-- [ ] 取得 2D 免費素材（建議 Kenney.nl，CC0 授權）放入 `assets/sprites/`
-- [ ] `LoadTexture` + `DrawTexturePro` 取代色塊
-- [ ] 魚的游動動畫（sprite sheet）
-- [ ] 背景圖層（水、沙底、泡泡）
+- [x] 取得 2D 免費素材（Kenney「Fish Pack」2.0，CC0）放入 `assets/sprites/`
+- [x] `LoadTexture` + `DrawTexturePro` 取代色塊
+- [x] 魚的游動動畫（七色貼圖、依 vx 翻轉、擺動動畫）
+- [x] 背景圖層（水漸層、沙底、海藻、岩石、泡泡）
 
 ## 負責人
 （組員姓名）

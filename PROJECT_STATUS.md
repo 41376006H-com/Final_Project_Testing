@@ -47,15 +47,17 @@
 ### 🎨 feat/art（美術／繪圖）
 
 - **負責人**：
-- **目前狀態**：⏳ 未開始（佔位色塊已可執行）
+- **目前狀態**：🔨 進行中（貼圖版可執行，待合併）
 - **本次新增**：
   - [x] `renderer.c` 繪圖抽象層（封裝 raylib）
   - [x] 佔位色塊：藍＝水、橘＝魚、黃＝食物
+  - [x] 取得 Kenney「Fish Pack」2.0（CC0）素材放入 `assets/sprites/`（含 LICENSE.txt）
+  - [x] `LoadTexture` + `DrawTexturePro` 取代色塊（素材缺失時自動退回色塊）
+  - [x] 魚的游動動畫：七色貼圖、依 `vx` 翻轉朝向、繞中心擺動
+  - [x] 背景圖層：水漸層、沙底圖塊、岩石、海藻搖曳、上升泡泡
 - **接下來要做**：
-  - 取得 2D 免費素材（建議 Kenney.nl，CC0 授權）放入 `assets/sprites/`
-  - 用 `LoadTexture` + `DrawTexturePro` 取代色塊
-  - 魚的游動動畫（sprite sheet）
-  - 背景圖層（水、沙底、泡泡）
+  - 本機建置驗證（目前無 CMake／編譯器，待補工具後測試）
+  - 中文字型支援（目前 raylib 預設字型不支援中文，屬共用問題，待協調）
 
 ### 🔊 feat/audio（音效）
 

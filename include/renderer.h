@@ -18,10 +18,10 @@ void renderer_init(int width, int height, const char *title);
 void renderer_begin(void);
 void renderer_end(void);
 
-/* 繪製背景（水） */
+/* 繪製背景（水漸層、沙底、海藻、岩石、泡泡） */
 void renderer_draw_background(void);
 
-/* 繪製物件（目前為佔位色塊，之後換成 sprite） */
+/* 繪製物件（Kenney Fish Pack 貼圖，素材缺失時退回色塊） */
 void renderer_draw_entity(const Entity *e);
 
 /* 繪製文字 */
