@@ -1,0 +1,11 @@
+# 建置產物
+build/
+cmake-build-*/
+
+# 系統檔案
+.DS_Store
+
+# 編輯器
+.vscode/
+.idea/
+*.swp
