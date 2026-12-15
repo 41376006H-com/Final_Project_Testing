@@ -17,17 +17,15 @@
 
 ### 🧱 feat/entities（物件系統）
 
-- **負責人**：
+- **負責人**：陳樂祈
 - **目前狀態**：🔨 進行中
 - **本次新增**：
   - [x] `Entity` 通用結構（位置、速度、尺寸、active 旗標）
   - [x] 魚（游動、撞牆反彈）與食物（下沉）的初始化與更新
   - [x] AABB 碰撞偵測（`physics.c`）
-  - [ ] 物件池最佳化（避免頻繁配置記憶體）
-  - [ ] 魚的多種行為（追逐食物、random wander）
+  - [x] 魚的 AI：追逐最近食物、隨機游動（`entity_update_ai()`）
+  - [x] 物件池最佳化（`EntityPool`：free-index stack，spawn／回收 O(1)）
 - **接下來要做**：
-  - 實作物件池（object pool）取代 `active` 旗標掃描
-  - 魚的 AI：追蹤最近的食物、隨機游動
   - 加入更多物件類型（障礙物、特殊食物）
 
 ### 🎮 feat/game-logic（遊戲邏輯）
