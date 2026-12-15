@@ -18,6 +18,14 @@ cmake --build build
 # 或執行後到 build/ 找 fish_game
 ```
 
+## 組員初設定（clone 後必做）
+
+1. **跑一次 `cmake -B build`**：CMake 會自動下載 Raylib 到 `build/_deps/`，**不需手動安裝任何函式庫**。
+2. **VSCode 安裝 C/C++ extension**（Microsoft 的 `cpptools`）：本專案已附 `.vscode/c_cpp_properties.json`，裝了 extension 後 `#include "raylib.h"` 才不會標紅。
+3. 注意：`build/` 被 gitignore，**每台電腦都要自己跑一次 cmake**，設定檔才有東西可指。
+4. 紅色波浪線只是編輯器提示問題，**不影響編譯**；以 `cmake --build build` 結果為準。
+
+
 ## 專案結構
 
 ```
@@ -53,6 +61,13 @@ cmake --build build
    - 完成後 merge 回 `develop`（或開 PR）
    - `main` 只在 release 時從 `develop` merge
 5. **Git 操作一律由使用者執行**：AI／agent 只負責修改檔案，**不得執行** `git commit`、`git push`、`git merge`。所有版本控制操作由使用者親自完成。
+6. **叫 AI／agent 寫 code 前，先切換到對的分支**：commit 永遠落在「當前 checkout 的分支」，agent 不會自動幫你選。標準流程：
+   ```bash
+   git checkout feat/xxx   # ① 使用者先切換到自己負責的分支
+   # ② 再請 agent 寫 code（只改檔案）
+   # ③ 使用者檢查 git status / git diff 後親自 commit
+   ```
+   在 prompt 註明分支（例如「這是 feat/art 的任務」）更保險。
 
 ## Release 規則（main / develop）
 

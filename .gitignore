@@ -5,7 +5,8 @@ cmake-build-*/
 # 系統檔案
 .DS_Store
 
-# 編輯器
-.vscode/
+# 編輯器（只保留共用的 c_cpp_properties.json，其他個人設定忽略）
+.vscode/*
+!.vscode/c_cpp_properties.json
 .idea/
 *.swp
