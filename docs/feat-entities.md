@@ -3,16 +3,16 @@
 ## 分支任務
 負責遊戲的**物件系統**：魚、食物、碰撞偵測、物件池。
 
-## ⚠️ Branch 前必讀（2026-12 更新）
+## ⚠️ 開始工作前必讀（2026-12 更新）
 
-**請從 `develop` 最新 tip 開新分支，不要用舊的 `feat/entities` 分支**
-（舊分支停在 `5b25696`，只有文件，缺少後續所有程式碼，包含 `Entity` 結構的變更）。
+**組長已從 `develop` 最新 tip 開好新的 `feat/entities` 分支（舊分支已刪除）。直接抓取並切換：**
 
 ```bash
-git checkout develop
-git pull origin develop
-git checkout -b feat/entities-v2   # 或任何你順手的分支名
+git fetch origin
+git checkout feat/entities
 ```
+
+新分支以最新 `develop` 為基礎，已包含 `Entity` 結構的所有變更與本文件。
 
 ### `Entity` 結構已被 feat/game-logic 修改（`include/entity.h`）
 
@@ -46,7 +46,7 @@ git checkout -b feat/entities-v2   # 或任何你順手的分支名
 陳樂祈
 
 ## 工作流程
-1. 從 `develop` tip 開新分支（見上方指令）
+1. 抓取並切換到分支（見上方指令）
 2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → 由組長 merge 回 `develop`

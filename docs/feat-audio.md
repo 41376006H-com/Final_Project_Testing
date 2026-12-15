@@ -9,17 +9,19 @@
 
 ## 任務清單
 - [x] audio 音效抽象層（SOUND_EAT、SOUND_SPLASH 識別碼）
-- [x] 主迴圈已呼叫 `audio_play(SOUND_EAT)`（佔位）
-- [ ] 取得免費音效（吃食物、水花、背景音樂）放入 `assets/audio/`
-- [ ] `LoadSound` / `PlaySound` 實作載入與播放
-- [ ] `UnloadSound` 釋放資源
-- [ ] 音量控制與靜音切換
+- [x] 取得音效素材（吃食物 `eat.wav`、水花 `splash.wav`、背景音樂 `bgm.wav`）放入 `assets/audio/`
+- [x] `LoadSound` / `PlaySound` 實作載入與播放
+- [x] `UnloadSound` 釋放資源
+- [x] 音量控制（`-` / `=`）與靜音切換（`M`）
+- [x] BGM 循環播放（`audio_update()` 每幀偵測）
+- [ ] 音效池化（同時多個同類音效時重疊播放）
+- [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
 
 ## 負責人
 （組員姓名）
 
 ## 工作流程
-1. `git checkout feat/audio`
-2. 開發、測試（`cmake --build build && ./build/fish_game`）
+1. `git fetch origin && git checkout feat/audio`（分支已由組長從 develop 最新 tip 開好）
+2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
-4. commit → merge 回 `develop`
+4. commit → 由組長 merge 回 `develop`
