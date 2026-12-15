@@ -18,6 +18,12 @@ void entity_init(Entity *e, EntityType type, float x, float y)
     e->active = true;
     e->aiTimer = 0.0f;
 
+    /* feat/game-logic 新增欄位的預設值 */
+    e->isPlayer = false;
+    e->isBoss   = false;
+    e->skinId   = -1;      /* -1 = 隨機外觀 */
+    e->speedMul = 1.0f;
+
     switch (type) {
     case ENTITY_FISH:
         e->width = 40.0f;
@@ -72,14 +78,15 @@ void entity_update_ai(Entity *e, const Entity *all, size_t count, float dt)
     }
 
     if (target != NULL) {
-        /* 2a. 追逐：朝食物中心全速游去 */
+        /* 2a. 追逐：朝食物中心全速游去（speedMul：Boss／高關卡加速） */
+        float speed = ENTITY_FISH_CHASE_SPEED * e->speedMul;
         float dx = (target->x + target->width  * 0.5f) - (e->x + e->width  * 0.5f);
         float dy = (target->y + target->height * 0.5f) - (e->y + e->height * 0.5f);
         float len = sqrtf(dx * dx + dy * dy);
 
         if (len > 0.001f) {
-            e->vx = dx / len * ENTITY_FISH_CHASE_SPEED;
-            e->vy = dy / len * ENTITY_FISH_CHASE_SPEED;
+            e->vx = dx / len * speed;
+            e->vy = dy / len * speed;
         }
         e->aiTimer = 0.0f;   /* 追逐中不換向，重設計時器 */
     } else {
@@ -90,8 +97,8 @@ void entity_update_ai(Entity *e, const Entity *all, size_t count, float dt)
 
             /* 方向角 0 ~ 2π；垂直分量減半，游動看起來較自然 */
             float angle = (float)(rand() % 628) / 100.0f;
-            e->vx = cosf(angle) * ENTITY_FISH_WANDER_SPEED;
-            e->vy = sinf(angle) * ENTITY_FISH_WANDER_SPEED * 0.5f;
+            e->vx = cosf(angle) * ENTITY_FISH_WANDER_SPEED * e->speedMul;
+            e->vy = sinf(angle) * ENTITY_FISH_WANDER_SPEED * 0.5f * e->speedMul;
         }
     }
 }

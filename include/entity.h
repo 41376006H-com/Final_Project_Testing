@@ -15,6 +15,10 @@
 #define ENTITY_FISH_CHASE_SPEED   100.0f  /* 追逐食物時的速度（像素/秒） */
 #define ENTITY_FISH_WANDER_SPEED   50.0f  /* 隨機游動的速度（像素/秒） */
 
+/* 玩家魚參數（feat/game-logic：滑鼠／觸控板操控） */
+#define ENTITY_PLAYER_FISH_SPEED  140.0f  /* 玩家魚最大速度（像素/秒） */
+#define ENTITY_PLAYER_ACCEL        6.0f   /* 玩家魚加速平滑係數（越大越跟手） */
+
 /* 物件池容量 */
 #define ENTITY_POOL_CAPACITY  128
 
@@ -33,6 +37,12 @@ typedef struct Entity {
     float height;      /* 高度 */
     bool active;       /* 是否存活（false = 可被回收） */
     float aiTimer;     /* AI 計時器：隨機游動換向倒數（僅魚使用） */
+
+    /* --- feat/game-logic 新增（2026-12，需知會物件系統負責人） --- */
+    bool  isPlayer;    /* 玩家操控的魚：跳過 AI，由滑鼠控制，吃到食物才計分 */
+    bool  isBoss;      /* Boss 魚：體型大、速度快，吃到食物不計分 */
+    int   skinId;      /* 魚外觀 ID（0~4 對應五種 selectable 貼圖；-1 = 隨機） */
+    float speedMul;    /* AI 追逐速度倍率（Boss／高關卡用；1.0 = 原速） */
 } Entity;
 
 /* 初始化物件（設定類型、位置、尺寸、初始速度） */
