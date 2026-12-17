@@ -5,7 +5,7 @@
  * 狀態機（v0.3）：MENU → SELECT → PLAYING → GAME_OVER →（回選魚）→ SELECT
  *   - MENU：按 ENTER／SPACE 進入選魚畫面
  *   - SELECT：←→／A D／滑鼠拖曳選魚，ENTER／SPACE 開始新的一輪
- *   - PLAYING：20 關制；玩家魚用滑鼠操控，只有玩家計分
+ *   - PLAYING：20 關制；玩家魚用滑鼠操控，只有玩家計分；P／ESC 暫停
  *   - GAME_OVER：按 ENTER／SPACE 回選魚畫面重新開始
  *
  * 主迴圈流程（PLAYING）：
@@ -15,6 +15,9 @@
  *   4. 競爭魚／Boss AI      entity_update_ai()
  *   5. 碰撞偵測             只有玩家魚吃到食物才計分
  *   6. renderer 繪製        背景、物件、UI（含關卡／目標／橫幅）
+ *
+ * 魚的活動範圍為全視窗（v0.3 第二輪解禁）：玩家魚可游到任何位置，
+ * AI 魚在視窗頂／底反彈，生成位置也是全視窗隨機。
  */
 #include <stdio.h>
 #include <math.h>
@@ -46,12 +49,12 @@ static int count_fish(const EntityPool *pool, bool includePlayer)
     return n;
 }
 
-/* 生成一隻競爭魚（下半部隨機位置，速度倍率依關卡） */
+/* 生成一隻競爭魚（全視窗隨機位置，速度倍率依關卡） */
 static void spawn_opponent(EntityPool *pool, int level)
 {
     Entity *f = entity_pool_spawn(pool, ENTITY_FISH,
                     (float)GetRandomValue(0, SCREEN_WIDTH - 40),
-                    (float)GetRandomValue(SCREEN_HEIGHT / 2, SCREEN_HEIGHT - 60));
+                    (float)GetRandomValue(0, SCREEN_HEIGHT - 60));
     if (f == NULL) return;   /* 池滿（理論上不會） */
     f->vx = (float)GetRandomValue(-80, 80);
     f->vy = (float)GetRandomValue(-20, 20);
@@ -66,7 +69,7 @@ static void spawn_boss(EntityPool *pool, int level)
     float sizeMul = game_boss_size_mul(level);
     Entity *b = entity_pool_spawn(pool, ENTITY_FISH,
                     (float)GetRandomValue(0, SCREEN_WIDTH - 80),
-                    (float)GetRandomValue(SCREEN_HEIGHT / 2, SCREEN_HEIGHT - 80));
+                    (float)GetRandomValue(0, SCREEN_HEIGHT - 80));
     if (b == NULL) return;
 
     b->isBoss = true;
@@ -166,6 +169,18 @@ static int level_earned(const Game *g)
 
 /* ===== 各狀態的更新與繪製 ===== */
 
+/*
+ * 暫停鍵處理（僅 PLAYING 有效）：P／ESC 切換暫停。
+ * 回傳 true 表示本幀已處理暫停（呼叫端跳過所有遊戲更新）。
+ * 注意：ESC 已由 SetExitKey(KEY_NULL) 接管，不會直接關閉視窗。
+ */
+static void update_pause(Game *g)
+{
+    if (IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE)) {
+        game_toggle_pause(g);
+    }
+}
+
 /* MENU：按 ENTER／SPACE 進入選魚 */
 static void update_menu(Game *g)
 {
@@ -243,6 +258,10 @@ typedef struct {
 /* PLAYING：計時、玩家操控、AI、碰撞、關卡流程 */
 static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
 {
+    /* 0. 暫停：P／ESC 切換；暫停中所有遊戲更新凍結（背景泡泡除外） */
+    update_pause(g);
+    if (g->paused) return;
+
     /* 1. 遊戲狀態（計時、時間到結算、橫幅倒數） */
     game_update(g, dt);
 
@@ -286,7 +305,7 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
 
         entity_update(&pool->items[i], dt);
 
-        /* 邊界處理：魚左右撞牆反彈、限制在下半部水域 */
+        /* 邊界處理：魚左右撞牆反彈；上下為全視窗（玩家夾住、AI 反彈） */
         if (pool->items[i].type == ENTITY_FISH) {
             if (pool->items[i].x <= 0.0f ||
                 pool->items[i].x + pool->items[i].width >= SCREEN_WIDTH) {
@@ -294,8 +313,8 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
             }
             if (pool->items[i].isPlayer) {
                 /* 玩家魚：上下邊界直接夾住（滑鼠跟隨，不反彈） */
-                if (pool->items[i].y <= SCREEN_HEIGHT / 2.0f) {
-                    pool->items[i].y = SCREEN_HEIGHT / 2.0f;
+                if (pool->items[i].y <= 0.0f) {
+                    pool->items[i].y = 0.0f;
                     if (pool->items[i].vy < 0.0f) pool->items[i].vy = 0.0f;
                 }
                 if (pool->items[i].y + pool->items[i].height >= SCREEN_HEIGHT) {
@@ -303,8 +322,8 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
                     if (pool->items[i].vy > 0.0f) pool->items[i].vy = 0.0f;
                 }
             } else {
-                /* AI 魚（競爭魚／Boss）：上下撞邊反彈 */
-                if (pool->items[i].y <= SCREEN_HEIGHT / 2.0f ||
+                /* AI 魚（競爭魚／Boss）：上下撞視窗頂／底反彈 */
+                if (pool->items[i].y <= 0.0f ||
                     pool->items[i].y + pool->items[i].height >= SCREEN_HEIGHT) {
                     pool->items[i].vy = -pool->items[i].vy;
                 }
@@ -344,9 +363,16 @@ static void draw_playing(const Game *g)
     renderer_draw_text(TextFormat("分數: %d", g->score), 10, 10, 24, 255, 255, 255);
     renderer_draw_text(TextFormat("最高分: %d", g->highScore), 10, 40, 18, 255, 220, 100);
 
-    /* 右上：剩餘時間 */
+    /* 右上：剩餘時間（最後 10 秒變紅＋提示，製造緊張感） */
+    bool timeCritical = (g->timeLeft <= 10.0f);
     renderer_draw_text(TextFormat("時間: %.0f", g->timeLeft),
-                       SCREEN_WIDTH - 130, 10, 24, 255, 255, 255);
+                       SCREEN_WIDTH - 130, 10, 24,
+                       timeCritical ? 255 : 255,
+                       timeCritical ? 80 : 255,
+                       timeCritical ? 80 : 255);
+    if (timeCritical) {
+        renderer_draw_text("快時間到！", SCREEN_WIDTH - 130, 40, 18, 255, 80, 80);
+    }
 
     /* 中上：關卡與目標進度 */
     const char *bossTag = game_is_boss_level(g->level)
@@ -366,6 +392,13 @@ static void draw_playing(const Game *g)
     /* 關卡橫幅（如「第 3 關 通過！」，2 秒後消失） */
     if (g->bannerTimer > 0.0f && g->banner[0] != '\0') {
         renderer_draw_text_centered(g->banner, SCREEN_HEIGHT / 2 - 60, 36, 255, 215, 0);
+    }
+
+    /* 暫停提示：半透明遮罩＋文字（最後繪製，蓋在所有物件上） */
+    if (g->paused) {
+        DrawRectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, (Color){ 0, 0, 0, 140 });
+        renderer_draw_text_centered("已暫停", SCREEN_HEIGHT / 2 - 40, 42, 255, 255, 255);
+        renderer_draw_text_centered("按 P 或 ESC 繼續", SCREEN_HEIGHT / 2 + 20, 22, 220, 220, 220);
     }
 }
 
@@ -416,6 +449,7 @@ static void draw_audio_hint(void)
 int main(void)
 {
     renderer_init(SCREEN_WIDTH, SCREEN_HEIGHT, "2D 餵魚遊戲");
+    SetExitKey(KEY_NULL);   /* ESC 不再直接關窗：遊戲中作為暫停鍵（見 update_pause） */
     audio_init();
 
     Game game;

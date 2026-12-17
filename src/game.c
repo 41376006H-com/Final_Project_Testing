@@ -118,11 +118,13 @@ void game_init(Game *g)
     g->allCleared = false;
     g->bannerTimer = 0.0f;
     g->banner[0] = '\0';
+    g->paused = false;
 }
 
 void game_goto_select(Game *g)
 {
     g->state = GAME_STATE_SELECT;
+    g->paused = false;
 }
 
 void game_select_move(Game *g, int dir)
@@ -146,6 +148,7 @@ void game_start_run(Game *g)
     g->elapsed = 0.0f;
     g->bannerTimer = 0.0f;
     g->banner[0] = '\0';
+    g->paused = false;
 }
 
 /* 時間到：結算本關（通過 → 下一關；未通過 → 遊戲結束） */
@@ -180,8 +183,10 @@ static void end_level(Game *g)
 
 void game_update(Game *g, float dt)
 {
-    if (g->bannerTimer > 0.0f) g->bannerTimer -= dt;
     if (g->state != GAME_STATE_PLAYING) return;
+    if (g->paused) return;   /* 暫停中：計時與橫幅全部凍結 */
+
+    if (g->bannerTimer > 0.0f) g->bannerTimer -= dt;
 
     g->spawnTimer += dt;
     g->timeLeft -= dt;
@@ -196,6 +201,7 @@ void game_update(Game *g, float dt)
 bool game_should_spawn_food(Game *g)
 {
     if (g->state != GAME_STATE_PLAYING) return false;
+    if (g->paused) return false;   /* 暫停中不生成食物 */
 
     if (g->spawnTimer >= g->spawnInterval) {
         g->spawnTimer = 0.0f;
@@ -206,6 +212,8 @@ bool game_should_spawn_food(Game *g)
 
 void game_on_food_eaten(Game *g)
 {
+    if (g->paused) return;   /* 暫停中不吃食物（理論上不會發生，防御性檢查） */
+
     g->score += SCORE_PER_FOOD;
 
     /* 即時更新並持久化最高分（寫檔只在破紀錄時發生，頻率極低） */
@@ -218,4 +226,12 @@ void game_on_food_eaten(Game *g)
 bool game_is_new_high_score(const Game *g)
 {
     return g->score > 0 && g->score >= g->highScore;
+}
+
+/* ===== 暫停（第二輪新增） ===== */
+
+void game_toggle_pause(Game *g)
+{
+    if (g->state != GAME_STATE_PLAYING) return;
+    g->paused = !g->paused;
 }
