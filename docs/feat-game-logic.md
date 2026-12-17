@@ -3,6 +3,18 @@
 ## 分支任務
 負責**遊戲邏輯**：狀態機、計分、計時、主迴圈。
 
+## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
+
+- [ ] **食物生成深度**：y 隨機 [0, 450]（3/4 畫面高），x 不變；間隔維持 1.5s
+- [ ] **Combo 系統**：2.0s 內連續吃 → 倍數累加上限 ×5；得分＝10×倍數；僅玩家計分；HUD 顯示倍數（呼叫 art 飄字）
+- [ ] **特殊食物規則**：金 8%（+50×倍數）、毒 10%（−20 分＋1.2s 減速）、彩虹 4%（`attractAll` 全場瘋搶）；使用 entities 的 `foodType`／`attractAll` 欄位
+- [ ] **關卡修飾詞**：第 3 關起每關一個，循環「海流漂移 → 食物高速下沉 ×1.8 → 對手加速 speedMul+30%」
+- [ ] **Boss 重設計**：`speedMul` 0.7（變慢）、體型 ×2（吃食物範圍大）、仍不計分
+- [ ] 新中文 UI 字串（Combo、修飾詞名稱）——字形由 feat/art 自動產生腳本保證
+
+**Acceptance**：獨立編譯通過；食物不再全生成於頂緣；Combo 與特殊食物可玩；Boss 明顯變慢變大。
+⚠️ 本輪工作基于第二輪 `f70021b` 繼續；依賴 feat/entities 的 `entity.h` 新欄位與 feat/art 的字型腳本（合併順序見 `docs/SPRINT_v0.3.md`）。
+
 ## 相關檔案
 - `include/game.h` / `src/game.c` — 遊戲狀態與規則
 - `include/entity.h` / `src/entity.c` — 物件（新增 isPlayer／isBoss／skinId／speedMul）
