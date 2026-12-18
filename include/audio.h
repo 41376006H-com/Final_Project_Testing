@@ -14,7 +14,8 @@
  *   - poison.wav    毒食物低嗚（自製合成）
  *
  * 提供：播放（含音高調整）、Combo 升調、循環 BGM、
- *       音量控制（0.0~1.0）、靜音切換。
+ *       音量控制（0.0~1.0）、靜音切換、
+ *       音效池化節流（v0.4）、BGM 狀態音量（v0.4）。
  */
 #ifndef AUDIO_H
 #define AUDIO_H
@@ -49,6 +50,20 @@ void audio_play_pitched(SoundId id, float pitch);
 /* Combo 升調換算（v0.3）：Combo 倍數 1~5 → 音高 1.0 → 1.5（線性）。
  * 超出範圍自動夾限；combo <= 0 視為 1。供 game-logic 計算吃食物音高。 */
 float audio_combo_pitch(int combo);
+
+/* BGM 狀態（v0.4）：供 game-logic 依遊戲狀態切換 BGM 音量 */
+typedef enum {
+    BGM_STATE_PLAYING,  /* 進行中：100% 音量 */
+    BGM_STATE_DUCKED,   /* 暫停／選單：40% 音量 */
+    BGM_STATE_FADE_OUT  /* 結束：淡出 0.5s 後停止 */
+} BgmState;
+
+/* 設定 BGM 狀態（v0.4）。音量與淡出由 audio_update() 每幀套用。
+ * 重複呼叫相同狀態為無操作；從 FADE_OUT 切回其他狀態會自動恢復循環。 */
+void audio_set_bgm_state(BgmState state);
+
+/* 查詢目前 BGM 狀態（v0.4） */
+BgmState audio_get_bgm_state(void);
 
 /* 每幀呼叫：維持 BGM 循環播放、同步靜音狀態 */
 void audio_update(void);
