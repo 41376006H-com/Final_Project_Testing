@@ -9,12 +9,12 @@
  *   - GAME_OVER：按 ENTER／SPACE 回選魚畫面重新開始
  *
  * 主迴圈流程（PLAYING）：
- *   1. game_update()       更新遊戲狀態（計時、關卡結算）
- *   2. 生成食物             依 game_should_spawn_food()（伴隨水花音效）
- *   3. 玩家魚跟隨滑鼠       update_player_fish()（跳過 AI）
- *   4. 競爭魚／Boss AI      entity_update_ai()
- *   5. 碰撞偵測             只有玩家魚吃到食物才計分
- *   6. renderer 繪製        背景、物件、UI（含關卡／目標／橫幅）
+ *   1. game_update()       更新遊戲狀態（計時、Combo 倒數、關卡結算）
+ *   2. 生成食物             依 game_should_spawn_food()（隨機深度＋特殊食物）
+ *   3. 玩家魚跟隨滑鼠       update_player_fish()（跳過 AI；含朝向、減速）
+ *   4. 競爭魚／Boss AI      entity_update_ai()（含修飾詞海流漂移）
+ *   5. 碰撞偵測             嘴巴點偵測；只有玩家魚吃到食物才計分
+ *   6. renderer 繪製        背景、物件、UI（含關卡／目標／Combo／橫幅）
  *
  * 魚的活動範圍為全視窗（v0.3 第二輪解禁）：玩家魚可游到任何位置，
  * AI 魚在視窗頂／底反彈，生成位置也是全視窗隨機。
@@ -24,7 +24,6 @@
 #include "raylib.h"
 #include "game.h"
 #include "entity.h"
-#include "physics.h"
 #include "renderer.h"
 #include "audio.h"
 
@@ -35,6 +34,25 @@
 static const char *FISH_NAMES[GAME_FISH_COUNT] = {
     "藍寶", "橘焰", "翠玉", "粉櫻", "紅龍",
 };
+
+/* ===== v0.3 玩法參數（組長確認值，2026-12） ===== */
+#define FOOD_SPAWN_DEPTH    450.0f  /* 食物生成深度上限：y ∈ [0, 450]（3/4 畫面高） */
+#define MOUTH_RADIUS        13.0f   /* 嘴巴碰撞偵測半徑（像素）：取代全身 AABB */
+#define FACING_DEADZONE     5.0f    /* 玩家魚朝向死區：游標水平距離 <5px 不切換朝向 */
+#define POISON_SLOW_TIME    1.2f    /* 毒餌減速持續時間（秒） */
+#define POISON_SLOW_FACTOR  0.5f    /* 毒餌減速倍率（速度 ×0.5） */
+
+/* 特殊食物機率（百分比；SPRINT_v0.3 參數表：金 8%／毒 10%／彩虹 4%） */
+#define CHANCE_GOLD         8
+#define CHANCE_POISON       10
+#define CHANCE_RAINBOW      4
+
+/* 特殊食物基礎分數（金食物；× Combo 倍數） */
+#define GOLD_FOOD_POINTS    50
+
+/* 海流漂移（修飾詞）：水平漂移幅度與角速度 */
+#define DRIFT_AMPER         40.0f   /* 海流最大水平位移（像素/秒） */
+#define DRIFT_OMEGA         0.8f    /* 海流角速度（rad/s，週期約 7.9 秒） */
 
 /* 計算物件池中的魚數量（includePlayer=false 時只數競爭魚＋Boss） */
 static int count_fish(const EntityPool *pool, bool includePlayer)
@@ -49,7 +67,7 @@ static int count_fish(const EntityPool *pool, bool includePlayer)
     return n;
 }
 
-/* 生成一隻競爭魚（全視窗隨機位置，速度倍率依關卡） */
+/* 生成一隻競爭魚（全視窗隨機位置，速度倍率依關卡＋修飾詞） */
 static void spawn_opponent(EntityPool *pool, int level)
 {
     Entity *f = entity_pool_spawn(pool, ENTITY_FISH,
@@ -58,10 +76,12 @@ static void spawn_opponent(EntityPool *pool, int level)
     if (f == NULL) return;   /* 池滿（理論上不會） */
     f->vx = (float)GetRandomValue(-80, 80);
     f->vy = (float)GetRandomValue(-20, 20);
-    f->speedMul = game_level_speed_mul(level);
+    /* 速度倍率＝關卡基底＋修飾詞加成（對手加速 +30%） */
+    f->speedMul = game_level_speed_mul(level)
+                + game_modifier_speed_bonus(game_level_modifier(level));
 }
 
-/* 生成 Boss 魚（僅 Boss 關；佔位深紅色，等美術團隊貼圖） */
+/* 生成 Boss 魚（僅 Boss 關；v0.3 重設計：體型 ×2、speedMul 0.7 大而慢） */
 static void spawn_boss(EntityPool *pool, int level)
 {
     if (!game_is_boss_level(level)) return;
@@ -73,9 +93,9 @@ static void spawn_boss(EntityPool *pool, int level)
     if (b == NULL) return;
 
     b->isBoss = true;
-    b->width  = 40.0f * sizeMul;   /* 一般魚 40×20，依倍率放大 */
+    b->width  = 40.0f * sizeMul;   /* 一般魚 40×20，v0.3 一律 ×2（80×40） */
     b->height = 20.0f * sizeMul;
-    b->speedMul = game_boss_speed_mul(level);
+    b->speedMul = game_boss_speed_mul(level);   /* 0.7：比對手慢 */
     b->vx = (float)GetRandomValue(-60, 60);
     b->vy = 0.0f;
 }
@@ -103,7 +123,7 @@ static void start_run_fish(EntityPool *pool, const Game *game)
 
 /*
  * 關卡切換時同步魚群（分數與魚延續，不重置物件池）：
- *   - 競爭魚補到本關數量（4 + 關卡）
+ *   - 競爭魚補到本關數量（3 + 關卡/2）
  *   - Boss 關確保場上有一隻 Boss
  */
 static void sync_level_fish(EntityPool *pool, const Game *game)
@@ -126,6 +146,9 @@ static void sync_level_fish(EntityPool *pool, const Game *game)
 /*
  * 玩家魚：跟隨滑鼠游動（follow-swim）。
  * 朝游標方向加速，指數平滑＋最大速度限制；接近游標時減速避免抖動。
+ * v0.3 新增：
+ *   - 朝向（facing）：游標在魚頭左／右側時朝該側，死區內不切換（防抖動）
+ *   - 毒餌減速：slowTimer > 0 時最大速度 × POISON_SLOW_FACTOR
  */
 static void update_player_fish(Entity *p, float dt)
 {
@@ -136,9 +159,34 @@ static void update_player_fish(Entity *p, float dt)
     float dy = ty - p->y;
     float dist = sqrtf(dx * dx + dy * dy);
 
+    /* --- 朝向：游標相對魚頭中心的水平位置（死區＋滯後防抖動） --- */
+    float headDx = m.x - (p->x + p->width / 2.0f);
+    if (headDx > FACING_DEADZONE) {
+        p->facing = 1;    /* 游標在右側 → 朝右 */
+    } else if (headDx < -FACING_DEADZONE) {
+        p->facing = -1;   /* 游標在左側 → 朝左 */
+    }
+    /* 死區內（|headDx| ≤ 5px）：維持目前朝向，不切換 */
+
+    /* --- 垂直朝向：游標相對魚頭中心的垂直位置（死區＋滯後防抖動） --- */
+    float headDy = m.y - (p->y + p->height / 2.0f);
+    if (headDy > FACING_DEADZONE) {
+        p->facingY = 1;   /* 游標在下方 → 朝下 */
+    } else if (headDy < -FACING_DEADZONE) {
+        p->facingY = -1;  /* 游標在上方 → 朝上 */
+    }
+    /* 死區內（|headDy| ≤ 5px）：維持目前垂直朝向，不切換 */
+
+    /* --- 速度：毒餌減速期間最大速度減半 --- */
+    float maxSpeed = ENTITY_PLAYER_FISH_SPEED;
+    if (p->slowTimer > 0.0f) {
+        p->slowTimer -= dt;
+        maxSpeed *= POISON_SLOW_FACTOR;
+    }
+
     float desiredVx = 0.0f, desiredVy = 0.0f;
     if (dist > 2.0f) {
-        float speed = ENTITY_PLAYER_FISH_SPEED;
+        float speed = maxSpeed;
         if (dist < 30.0f) speed *= dist / 30.0f;   /* 接近目標減速 */
         desiredVx = dx / dist * speed;
         desiredVy = dy / dist * speed;
@@ -178,6 +226,9 @@ static void update_pause(Game *g)
 {
     if (IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE)) {
         game_toggle_pause(g);
+        /* 暫停／恢復音效：依切換後的狀態播放（game.c 不依賴音訊層） */
+        if (g->paused) audio_play(SOUND_PAUSE);
+        else           audio_play(SOUND_RESUME);
     }
 }
 
@@ -243,17 +294,133 @@ static void draw_select(const Game *g)
 }
 
 /*
- * PLAYING 的關卡內狀態（由 main() 持有並重置）：
+ * 關卡內狀態（由 main() 持有並重置）：
  *   prevLevel       上一幀的關卡（偵測關卡切換 → 同步魚群）
- *   extraFishTimer  計時：每 10 秒補一隻競爭魚
+ *   driftTime       海流漂移修飾詞的相位計時（秒）
+ *   countdownPlayed 本關是否已播倒數警示 sting（防重複）
+ *   lastTickSec     最後播放倒數 tick 的秒數（-1＝尚未播）
  */
 typedef struct {
     int   prevLevel;
-    float extraFishTimer;
+    float driftTime;
+    bool  countdownPlayed;
+    float lastTickSec;
 } PlayState;
 
-#define EXTRA_FISH_INTERVAL 10.0f   /* 關內每 10 秒 +1 競爭魚 */
-#define OPPONENT_CAP        32      /* 競爭魚＋Boss 總數上限（效能保護） */
+/* 依關卡修飾詞決定食物種類（金 8%／毒 10%／彩虹 4%／其餘一般） */
+static int roll_food_type(void)
+{
+    int roll = GetRandomValue(1, 100);
+    if (roll <= CHANCE_GOLD)    return 1;   /* 金 */
+    if (roll <= CHANCE_GOLD + CHANCE_POISON)   return 2;   /* 毒 */
+    if (roll <= CHANCE_GOLD + CHANCE_POISON + CHANCE_RAINBOW) return 3;   /* 彩虹 */
+    return 0;   /* 一般 */
+}
+
+/* 嘴巴碰撞偵測（v0.3 修正）：以「魚嘴位置＋半徑」取代全身 AABB。
+ * 偵測區域＝從「魚頭中心」到「嘴部尖端」的線段，再向外掃出 MOUTH_RADIUS（13px）
+ * 的圓（即膠囊形）：
+ *   - 頭中心＝碰撞盒中心；嘴部尖端＝頭中心沿「游動方向」偏移 28px
+ *     （貼圖 56px、碰撞盒 40px，嘴約在碰撞盒邊緣再往外）。
+ *   - 游動方向＝魚的實際游動速度向量（二維），嘴巴真正指向魚游的方向，
+ *     而非純水平。解決「AI 斜向追逐時嘴巴水平卻吃到斜向食物」與
+ *     「玩家斜向游時嘴巴水平卻吃不到」，也修正「水平游時嘴巴被 facingY
+ *     符號退回掰成斜向下」的幾何錯誤。
+ *   - 用線段而非單點，可消除「食物在正上／正下方」的死角。
+ * 回傳 true 表示該魚的嘴部碰到該食物。 */
+static bool mouth_hits_food(const Entity *fish, const Entity *food)
+{
+    /* 食物中心 */
+    float fx = food->x + food->width / 2.0f;
+    float fy = food->y + food->height / 2.0f;
+
+    /* 魚頭中心 */
+    float cx = fish->x + fish->width / 2.0f;
+    float cy = fish->y + fish->height / 2.0f;
+
+    /* 游動方向（二維）：以「實際游動速度向量」為準，嘴巴指向魚游的方向。
+     * 水平游→嘴巴水平、斜向游→嘴巴斜向；不會被 facingY 的符號退回在 vy≈0 時
+     * 強制掰成 45°（修正「水平游時嘴巴卻斜向下、嘴尖離食物過遠」的幾何錯誤）。
+     * 速度幾乎為零（靜止）時，退回 facing／facingY 的朝向。 */
+    float fvx = fish->vx, fvy = fish->vy;
+    float vlen = sqrtf(fvx * fvx + fvy * fvy);
+    float ux, uy;
+    if (vlen > 1.0f) {
+        ux = fvx / vlen;
+        uy = fvy / vlen;
+    } else {
+        int dirX = (fish->facing != 0) ? fish->facing : 1;
+        int dirY = (fish->facingY != 0) ? fish->facingY : 0;
+        float dlen = sqrtf((float)(dirX * dirX + dirY * dirY));
+        if (dlen < 0.001f) { dirX = 1; dirY = 0; dlen = 1.0f; }
+        ux = (float)dirX / dlen;
+        uy = (float)dirY / dlen;
+    }
+
+    /* 嘴部尖端：頭中心沿游動方向偏移 28px（貼圖嘴部約在頭前） */
+    float mx = cx + ux * 28.0f;
+    float my = cy + uy * 28.0f;
+
+    /* 膠囊形偵測：食物中心到「頭中心→嘴部尖端」線段的最短距離 ≤ MOUTH_RADIUS。
+     * 線段任意方向，用標準投影參數 t 夾在 [0,1] 求最近點。 */
+    float sx = mx - cx, sy = my - cy;             /* 線段方向向量 */
+    float t = ((fx - cx) * sx + (fy - cy) * sy) / (sx * sx + sy * sy);
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    float nx = cx + t * sx;                        /* 線段上最近點 */
+    float ny = cy + t * sy;
+    float dx = fx - nx;
+    float dy = fy - ny;
+    return (dx * dx + dy * dy) <= (MOUTH_RADIUS * MOUTH_RADIUS);
+}
+
+/*
+ * 玩家吃到食物（v0.3）：依食物種類計分、套用 Combo 與特殊效果。
+ *   一般／彩虹：SCORE_PER_FOOD × Combo 倍數，吃食物音高隨 Combo 升調
+ *   金食物：    GOLD_FOOD_POINTS × Combo 倍數，清脆鈴聲
+ *   毒食物：    Combo 中斷 −20 分，低嗚音效，玩家魚減速 POISON_SLOW_TIME 秒
+ * 飄字與泡泡在食物被吃的位置產生（計分回饋）。
+ */
+static void handle_player_eat(Game *g, Entity *p, int foodType, float fx, float fy)
+{
+    int points = 0;
+
+    switch (foodType) {
+    case 1:   /* 金食物：50 × Combo */
+        points = GOLD_FOOD_POINTS * game_combo_tick(g);
+        audio_play(SOUND_GOLD);
+        renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,
+                                  (Color){ 255, 215, 0, 255 }, 22);
+        break;
+
+    case 2:   /* 毒食物：Combo 中斷、玩家魚減速 */
+        points = game_combo_break(g);
+        p->slowTimer = POISON_SLOW_TIME;
+        audio_play(SOUND_POISON);
+        renderer_spawn_float_text("-20", fx, fy, (Color){ 170, 90, 220, 255 }, 22);
+        break;
+
+    default:  /* 一般／彩虹食物：基礎分 × Combo */
+        points = SCORE_PER_FOOD * game_combo_tick(g);
+        audio_play_pitched(SOUND_EAT, audio_combo_pitch(g->combo));
+        renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,
+                                  (Color){ 255, 255, 255, 255 }, 20);
+        break;
+    }
+
+    game_on_food_eaten(g, points);   /* 加減分（含即時最高分） */
+
+    /* Combo ≥2：顯示倍數飄字（毒食物中斷 Combo，不顯示） */
+    if (foodType != 2 && g->combo >= 2) {
+        renderer_spawn_float_text(TextFormat("×%d", g->combo), fx, fy - 20.0f,
+                                  (Color){ 255, 255, 120, 255 }, 18);
+    }
+
+    /* 泡泡粒子回饋（毒食物不產生泡泡） */
+    if (foodType != 2) {
+        renderer_spawn_bubbles(fx, fy, 5);
+    }
+}
 
 /* PLAYING：計時、玩家操控、AI、碰撞、關卡流程 */
 static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
@@ -268,25 +435,41 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
     /* 1.5 關卡切換偵測：補／同步魚群（分數與魚延續，不重置池） */
     if (g->level != ps->prevLevel) {
         ps->prevLevel = g->level;
-        ps->extraFishTimer = 0.0f;
+        ps->driftTime = 0.0f;
+        ps->countdownPlayed = false;
+        ps->lastTickSec = -1.0f;
         sync_level_fish(pool, g);
     }
 
-    /* 2. 定時生成食物（池滿時忽略此次生成） */
-    if (game_should_spawn_food(g)) {
-        Entity *food = entity_pool_spawn(pool, ENTITY_FOOD,
-                          (float)GetRandomValue(0, SCREEN_WIDTH - 8), 0.0f);
-        if (food != NULL) {
-            audio_play(SOUND_SPLASH);   /* 食物落水 → 水花音效 */
+    /* 1.6 倒數警示（v0.3）：最後 10 秒開頭播 sting、每秒 tick */
+    if (g->timeLeft <= 10.0f && g->timeLeft > 0.0f) {
+        if (!ps->countdownPlayed) {
+            ps->countdownPlayed = true;
+            audio_play(SOUND_COUNTDOWN);
+        }
+        float sec = ceilf(g->timeLeft);
+        if (sec != ps->lastTickSec) {
+            ps->lastTickSec = sec;
+            audio_play(SOUND_TICK);
         }
     }
 
-    /* 2.4 難度遞增：關內每 10 秒補一隻競爭魚（不超過上限） */
-    ps->extraFishTimer += dt;
-    if (ps->extraFishTimer >= EXTRA_FISH_INTERVAL) {
-        ps->extraFishTimer -= EXTRA_FISH_INTERVAL;
-        if (count_fish(pool, false) < OPPONENT_CAP) {
-            spawn_opponent(pool, g->level);
+    /* 1.7 海流漂移相位累加（只在 DRIFT 修飾詞關卡有意義） */
+    ps->driftTime += dt;
+
+    /* 2. 定時生成食物（池滿時忽略此次生成）。
+     *    v0.3：隨機深度 y∈[0,450]（不再固定頂緣）、特殊食物種類、
+     *          高速下沉修飾詞加快食物 vy */
+    GameModifier mod = game_level_modifier(g->level);
+    if (game_should_spawn_food(g)) {
+        Entity *food = entity_pool_spawn(pool, ENTITY_FOOD,
+                          (float)GetRandomValue(0, SCREEN_WIDTH - 8),
+                          (float)GetRandomValue(0, (int)FOOD_SPAWN_DEPTH));
+        if (food != NULL) {
+            food->foodType   = roll_food_type();        /* 金／毒／彩虹／一般 */
+            food->attractAll = (food->foodType == 3);   /* 彩虹：所有 AI 追逐 */
+            food->vy *= game_modifier_sink_mul(mod);    /* 高速下沉 ×1.8 */
+            audio_play(SOUND_SPLASH);   /* 食物落水 → 水花音效 */
         }
     }
 
@@ -304,6 +487,14 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
         }
 
         entity_update(&pool->items[i], dt);
+
+        /* 海流漂移修飾詞（v0.3）：所有魚水平速度疊加正弦。
+         * 以位移增量實作（等效 vx += 正弦 × dt），不破壞 AI 速度狀態；
+         * 正弦淨位移為零，魚不會因此飄出視窗 */
+        if (pool->items[i].type == ENTITY_FISH && mod == MODIFIER_DRIFT) {
+            pool->items[i].x += sinf(ps->driftTime * DRIFT_OMEGA)
+                              * DRIFT_AMPER * dt;
+        }
 
         /* 邊界處理：魚左右撞牆反彈；上下為全視窗（玩家夾住、AI 反彈） */
         if (pool->items[i].type == ENTITY_FISH) {
@@ -336,18 +527,23 @@ static void update_playing(Game *g, EntityPool *pool, float dt, PlayState *ps)
         }
     }
 
-    /* 4. 碰撞偵測：魚吃食物（只有玩家計分；競爭魚與 Boss 搶食物但不計分） */
+    /* 4. 碰撞偵測：嘴巴點偵測（v0.3 取代全身 AABB）；
+     *    只有玩家計分；競爭魚與 Boss 搶食物但不計分 */
     for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
         if (!pool->items[i].active || pool->items[i].type != ENTITY_FISH) continue;
 
         for (int j = 0; j < ENTITY_POOL_CAPACITY; j++) {
             if (!pool->items[j].active || pool->items[j].type != ENTITY_FOOD) continue;
 
-            if (entity_collides(&pool->items[i], &pool->items[j])) {
+            if (mouth_hits_food(&pool->items[i], &pool->items[j])) {
+                /* 記錄食物被吃瞬間的位置與種類（計分／飄字／泡泡用） */
+                float fx = pool->items[j].x + pool->items[j].width  * 0.5f;
+                float fy = pool->items[j].y + pool->items[j].height * 0.5f;
+                int   ftype = pool->items[j].foodType;
+
                 entity_pool_free(pool, j);          /* 食物被吃掉 → 回收槽位 */
                 if (pool->items[i].isPlayer) {
-                    game_on_food_eaten(g);          /* 只有玩家計分（含即時最高分） */
-                    audio_play(SOUND_EAT);          /* 吃食物音效 */
+                    handle_player_eat(g, &pool->items[i], ftype, fx, fy);
                 }
                 /* 競爭魚／Boss 吃到：食物消失但不計分、無音效（避免噪音洗版） */
                 break;   /* 同一顆食物只被吃一次 */
@@ -362,6 +558,12 @@ static void draw_playing(const Game *g)
     /* 左上：分數、最高分 */
     renderer_draw_text(TextFormat("分數: %d", g->score), 10, 10, 24, 255, 255, 255);
     renderer_draw_text(TextFormat("最高分: %d", g->highScore), 10, 40, 18, 255, 220, 100);
+
+    /* Combo 顯示（v0.3）：倍數 ≥2 時顯示（2.0s 視窗內連續吃到） */
+    if (g->combo >= 2) {
+        renderer_draw_text(TextFormat("Combo ×%d", g->combo),
+                           10, 66, 22, 255, 255, 120);
+    }
 
     /* 右上：剩餘時間（最後 10 秒變紅＋提示，製造緊張感） */
     bool timeCritical = (g->timeLeft <= 10.0f);
@@ -388,6 +590,14 @@ static void draw_playing(const Game *g)
     renderer_draw_text_centered(
         TextFormat("目標 %d 分（關內 %d）", g->targetScore, earned),
         38, 18, progColor.r, progColor.g, progColor.b);
+
+    /* 關卡修飾詞（v0.3）：第 3 關起顯示（海流漂移／高速下沉／對手加速） */
+    GameModifier mod = game_level_modifier(g->level);
+    if (mod != MODIFIER_NONE) {
+        renderer_draw_text_centered(
+            TextFormat("修飾詞：%s", game_modifier_name(mod)),
+            62, 16, 180, 230, 255);
+    }
 
     /* 關卡橫幅（如「第 3 關 通過！」，2 秒後消失） */
     if (g->bannerTimer > 0.0f && g->banner[0] != '\0') {
@@ -460,7 +670,8 @@ int main(void)
     entity_pool_init(&pool);
 
     /* 關卡內狀態（關卡切換／新的一輪時重置） */
-    PlayState ps = { .prevLevel = 1, .extraFishTimer = 0.0f };
+    PlayState ps = { .prevLevel = 1, .driftTime = 0.0f,
+                     .countdownPlayed = false, .lastTickSec = -1.0f };
 
     /* ===== 主迴圈 ===== */
     while (!WindowShouldClose()) {
@@ -477,7 +688,9 @@ int main(void)
                 /* 剛開始新的一輪：重置物件池與魚群、重置關卡內狀態 */
                 start_run_fish(&pool, &game);
                 ps.prevLevel = game.level;
-                ps.extraFishTimer = 0.0f;
+                ps.driftTime = 0.0f;
+                ps.countdownPlayed = false;
+                ps.lastTickSec = -1.0f;
             }
             break;
 
@@ -497,6 +710,13 @@ int main(void)
         }
         if (IsKeyPressed(KEY_EQUAL) || IsKeyPressed(KEY_KP_ADD)) {
             audio_set_volume(audio_get_volume() + 0.1f);
+        }
+
+        /* 飄字與泡泡粒子更新（v0.3）：PLAYING 期間每幀更新；
+         * 暫停中仍持續（純視覺回饋，不影響遊戲狀態） */
+        if (game.state == GAME_STATE_PLAYING) {
+            renderer_update_float_texts(dt);
+            renderer_update_bubble_particles(dt);
         }
 
         /* 音訊更新：維持 BGM 循環（每幀一次） */
@@ -519,6 +739,9 @@ int main(void)
             for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
                 renderer_draw_entity(&pool.items[i]);
             }
+            /* 泡泡粒子與飄字（計分回饋）：物件之上、HUD 之下 */
+            renderer_draw_bubble_particles();
+            renderer_draw_float_texts();
             draw_playing(&game);
             break;
 

@@ -39,6 +39,8 @@ void entity_init(Entity *e, EntityType type, float x, float y)
     e->skinId   = -1;      /* -1 = 隨機外觀 */
     e->speedMul = 1.0f;
     e->facing   = 0;       /* 渲染朝向未設定：渲染器退回 vx 符號（行為不變） */
+    e->facingY  = 0;       /* 垂直朝向未設定：嘴巴偵測退回 vy 符號（行為不變） */
+    e->slowTimer = 0.0f;   /* 無減速（僅玩家魚使用，物件池重用槽位需重設） */
 
     /* feat/entities 新增欄位的預設值 */
     e->senseRadius = 0.0f;   /* 食物不使用；魚於下方 switch 內給隨機值 */
