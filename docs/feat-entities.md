@@ -3,18 +3,20 @@
 ## 分支任務
 負責遊戲的**物件系統**：魚、食物、碰撞偵測、物件池。
 
-## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
+## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [x] **AI 感知半徑**：`Entity` 新增 `senseRadius`（一般魚隨機 200～320px、Boss 420px）；`entity_update_ai()` 只追逐半徑內最近食物，半徑外隨機游蕩 → 解決魚群聚頂緣、飼料秒吃
-- [x] **食物下沉放慢**：`vy` 50 → 35 px/s
-- [x] **特殊食物基礎欄位**：`foodType`（0一般／1金／2毒／3彩虹）、食物 `attractAll` 旗標（彩虹用，AI 忽略半徑）；在 `entity.h` 標註「需知會負責人」
-- [x] （順便）配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（下方既有待辦）
+- [ ] **障礙物型別**：`Entity` 新增 `obstacleType`（岩石／海草／氣泡柱；欄位標註「來源分支：feat/entities」，沿用 `foodType` precedent）
+- [ ] **碰撞規則**：魚撞障礙物→減速（×0.4、0.8s）或反彈（速度反向 ×0.5）；不可穿牆、不可卡死；食物穿過障礙物
+- [ ] **生成規則**：每關開始生成（數量 3＋關卡數、上限 10），不隨時間增生
+- [ ] **物件池**：沿用池化機制，確認容量足夠
+- [ ] **AI 感知**：魚的 AI 需看到並繞行障礙物（AI 魚不撞死在原地）
 
-**Acceptance**：獨立編譯通過；魚群不再堵在頂緣、每顆食物有沉入水中被爭搶的過程。
+**Acceptance**：獨立編譯通過；魚會繞障礙物、玩家撞擊有減速／反彈回饋、無卡死或穿牆。
+⚠️ 參數以 `docs/SPRINT_v0.4.md` 第五節為準，開工前需組長確認。
 
-## ⚠️ 開始工作前必讀（2026-12 更新）
+## ⚠️ 開始工作前必讀（2026-12-19 更新）
 
-**組長已從 `develop` 最新 tip 開好新的 `feat/entities` 分支（舊分支已刪除）。直接抓取並切換：**
+**v0.3 已發版。`feat/entities` 已快進到 `develop` 最新 tip（含 v0.3 全部內容），直接抓取並切換：**
 
 ```bash
 git fetch origin
@@ -50,13 +52,13 @@ git checkout feat/entities
 - [x] 魚的 AI：追逐最近食物、隨機游動
 - [x] 配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（玩家魚跳過 AI、Boss 用速度倍率）
 - [x] 特殊食物（`foodType`／`attractAll` 欄位已上 develop）
-- [ ] 障礙物（尚未實作，留待後續版本）
+- [ ] 障礙物（v0.4 任務，見上方衝刺任務）
 
 ## 負責人
 陳樂祈
 
 ## 工作流程
-1. 抓取並切換到分支（見上方指令）
+1. `git fetch origin && git checkout feat/entities`（分支已由組長快進到 develop 最新 tip）
 2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → 由組長 merge 回 `develop`

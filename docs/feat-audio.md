@@ -3,16 +3,16 @@
 ## 分支任務
 負責**音效系統**：audio 層、音效檔載入與播放。
 
-## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
+## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [x] **倒數警示音**：`SOUND_COUNTDOWN`（雙音警報 sting，最後 10 秒開頭播一次）；另備 `SOUND_TICK`（每秒 tick，可選用）
-- [x] **暫停／恢復音效**：`SOUND_PAUSE`（下行嗶聲）／`SOUND_RESUME`（上行嗶聲），切換暫停時播放
-- [x] **Combo 升調**：`audio_play_pitched(SOUND_EAT, audio_combo_pitch(combo))`——倍數 1~5 → 音高 1.0 → 1.5（線性）
-- [x] **特殊食物音**：`SOUND_GOLD`（清脆鈴聲）、`SOUND_POISON`（低嗚），素材以 `tools/gen_audio.c` 自製合成
+- [ ] **音效池化**：同一音效短間隔重複觸發不中斷前一次播放（Combo 連吃情境）；實作方式（多通道或節流）由本分支決定
+- [ ] **BGM 狀態音量**：PLAYING 正常、暫停／選單降低、GAME_OVER 淡出或停止（與組長確認）；API 供 game-logic 呼叫
+- [ ] **API 文件**：新 API 寫入下方接線指南，供 game-logic 使用
 
-**Acceptance**：✅ 獨立編譯通過（`cmake -B build && cmake --build build`）；新音效已產生並可播放、靜音／音量鍵仍正常（`audio_play*` 共用靜音／音量邏輯）。
+**Acceptance**：獨立編譯通過；Combo 連吃音效不互相中斷；BGM 音量隨狀態變化。
+⚠️ 參數以 `docs/SPRINT_v0.4.md` 第五節為準，開工前需組長確認。
 
-## 🔌 v0.3 API 接線指南（供 feat/game-logic）
+## 🔌 v0.4 API 接線指南（供 feat/game-logic）
 
 音效層只負責「播放」，**呼叫點由 game-logic 接**（合併順序：audio 先於 game-logic）：
 
@@ -48,7 +48,7 @@
 （組員姓名）
 
 ## 工作流程
-1. `git fetch origin && git checkout feat/audio`（分支已由組長從 develop 最新 tip 開好）
+1. `git fetch origin && git checkout feat/audio`（分支已由組長快進到 develop 最新 tip）
 2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → 由組長 merge 回 `develop`

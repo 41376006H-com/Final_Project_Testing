@@ -3,15 +3,16 @@
 ## 分支任務
 負責**美術與繪圖**：renderer 層、sprite、動畫、背景。
 
-## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
+## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [ ] **缺字方案 A：codepoint 自動產生**：`tools/gen_font_codepoints.py` 掃描 `src/`、`include/` 字串 literal 的非 ASCII 字 → 產生 `include/font_codepoints.h`；`CMakeLists.txt` 加 `add_custom_command` 每次建置自動重跑；`renderer.c` 刪除手工表（含錯誤的 0x64D4「擔」）改用產生檔
-- [ ] **飄字**：`renderer_draw_float_text()`（上浮＋淡出約 1 秒），供 +10／+50／−20／×N 使用
-- [ ] **粒子回饋**：吃食物時少量泡泡上升淡出
-- [ ] **特殊食物配色**：金＝金色、毒＝暗紫、彩虹＝循環閃色（依 `foodType` 繪製）
+- [ ] **選魚預覽貼圖**：`draw_select()` 佔位色塊換成實際魚貼圖（`assets/sprites/fish_*.png`），保留選取框與名稱；預覽魚加游動擺動動畫
+- [ ] **Boss 貼圖**：移除深紅佔位色塊，改用貼圖（放大版魚貼圖＋色調濾鏡或新素材，與組長確認）；Boss 體型 ×2 繪製要正確
+- [ ] **玩家魚視覺標記**：玩家魚加明顯標記（頂部箭頭／光圈／名稱標籤，擇一與組長確認）
+- [ ] **障礙物繪製**：岩石／海草／氣泡柱（素材來源與組長確認；可先用佔位色塊與 entities 並行）
+- [ ] 新中文 UI 字串由 codepoint 自動產生腳本保證，**不需手動補表**
 
-**Acceptance**：獨立編譯通過；暫停畫面與「快時間到！」無缺字；新增中文字不手動補表也能顯示。
-⚠️ 動 `renderer.c` 前注意 `docs/SPRINT_v0.3.md` 的「前置建議」（feat/game-logic 第二輪尚未 merge 回 develop）。
+**Acceptance**：獨立編譯通過；選魚畫面與 Boss 為貼圖、玩家魚一眼可辨、障礙物有繪製。
+⚠️ 障礙物型別依賴 feat/entities（合併順序 entities → art）；等待期間可先用佔位色塊。
 
 ## 相關檔案
 - `include/renderer.h` / `src/renderer.c` — 繪圖抽象層（raylib 封裝）
@@ -30,7 +31,7 @@
 （組員姓名）
 
 ## 工作流程
-1. `git fetch origin && git checkout feat/art`（分支已由組長從 develop 最新 tip 開好）
+1. `git fetch origin && git checkout feat/art`（分支已由組長快進到 develop 最新 tip）
 2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → 由組長 merge 回 `develop`
