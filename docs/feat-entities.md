@@ -5,10 +5,10 @@
 
 ## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
 
-- [ ] **AI 感知半徑**：`Entity` 新增 `senseRadius`（一般魚隨機 200～320px、Boss 420px）；`entity_update_ai()` 只追逐半徑內最近食物，半徑外隨機游蕩 → 解決魚群聚頂緣、飼料秒吃
-- [ ] **食物下沉放慢**：`vy` 50 → 35 px/s
-- [ ] **特殊食物基礎欄位**：`foodType`（0一般／1金／2毒／3彩虹）、食物 `attractAll` 旗標（彩虹用，AI 忽略半徑）；在 `entity.h` 標註「需知會負責人」
-- [ ] （順便）配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（下方既有待辦）
+- [x] **AI 感知半徑**：`Entity` 新增 `senseRadius`（一般魚隨機 200～320px、Boss 420px）；`entity_update_ai()` 只追逐半徑內最近食物，半徑外隨機游蕩 → 解決魚群聚頂緣、飼料秒吃
+- [x] **食物下沉放慢**：`vy` 50 → 35 px/s
+- [x] **特殊食物基礎欄位**：`foodType`（0一般／1金／2毒／3彩虹）、食物 `attractAll` 旗標（彩虹用，AI 忽略半徑）；在 `entity.h` 標註「需知會負責人」
+- [x] （順便）配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（下方既有待辦）
 
 **Acceptance**：獨立編譯通過；魚群不再堵在頂緣、每顆食物有沉入水中被爭搶的過程。
 
@@ -48,8 +48,9 @@ git checkout feat/entities
 - [x] AABB 碰撞偵測
 - [x] 物件池最佳化（避免頻繁掃描 active 旗標）
 - [x] 魚的 AI：追逐最近食物、隨機游動
-- [ ] 配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（玩家魚跳過 AI、Boss 用速度倍率）
-- [ ] 更多物件類型（障礙物、特殊食物）
+- [x] 配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（玩家魚跳過 AI、Boss 用速度倍率）
+- [x] 特殊食物（`foodType`／`attractAll` 欄位已上 develop）
+- [ ] 障礙物（尚未實作，留待後續版本）
 
 ## 負責人
 陳樂祈
