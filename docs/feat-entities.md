@@ -40,6 +40,51 @@ git checkout feat/entities
 - `ENTITY_PLAYER_FISH_SPEED`（140.0f）：玩家魚最大速度
 - `ENTITY_PLAYER_ACCEL`（6.0f）：玩家魚加速平滑係數
 
+## 🔧 v0.4 障礙物系統 — 實作交接
+
+### 起點與範圍
+- **起點**：`develop` tip（含 v0.3 全部內容）；`feat/entities` 已快進到此 tip。
+- **範圍**：只改 `include/entity.h`、`src/entity.c`（必要時 `src/physics.c`）。
+  **不要動** `renderer.c`（繪製屬 feat/art）、`game.c`／`main.c`（接線屬 feat/game-logic）。
+- **跨分支需求**用「需知會負責人」註解標記（沿用 `isPlayer`／`foodType` 的 precedent）。
+
+### `Entity` 結構現況（`include/entity.h`，動工前務必詳讀）
+`Entity` 已累積多分支欄位，障礙物要**新增**而非重寫：
+
+| 區塊 | 欄位 | 來源分支 |
+|------|------|----------|
+| 通用 | `type`、`x/y`、`vx/vy`、`width/height`、`active`、`aiTimer` | 地基 |
+| game-logic | `isPlayer`、`isBoss`、`skinId`、`speedMul`、`facing`、`facingY`、`slowTimer` | feat/game-logic、feat/art |
+| entities（v0.3） | `senseRadius`、`foodType`、`attractAll`、`reactTimer` | feat/entities |
+
+**障礙物要新增的欄位／型別（本輪工作）：**
+- `EntityType` 列舉新增 `ENTITY_OBSTACLE`（岩石／海草／氣泡柱可再用 `obstacleType` 細分，或各自獨立型別，依你判斷）。
+- 新增 `int obstacleType`（岩石／海草／氣泡柱；命名與註解沿用 `foodType` precedent，標註「來源分支：feat/entities」）。
+- 撞擊計時器可**重用既有 `slowTimer` 模式**（毒餌減速已有計時器先例），或新增專用欄位，但需在註解寫明。
+
+### 障礙物任務細節（對應 SPRINT 三.1）
+1. **型別**：至少岩石、海草、氣泡柱三種；尺寸依第五節表格。
+2. **碰撞規則**：魚（含玩家）撞到→短時間減速（×0.4、0.8s）或反彈（速度反向 ×0.5）；**不可穿牆、不可卡死**；食物不受影響（穿過障礙物，避免死局）。
+3. **生成規則**：每關開始生成（位置固定或緩慢漂移），**不隨時間增生**；數量依關卡線性成長（3＋關卡數、上限 10）。
+4. **物件池**：沿用既有池化機制（`EntityPool` free-index stack），確認 `ENTITY_POOL_CAPACITY`（目前 128）足夠容納魚＋食物＋障礙物。
+5. **AI 感知**：`entity_update_ai()` 需「看到」障礙物並繞行，讓 AI 魚不撞死在原地；感知半徑沿用 v0.3（200～320px、Boss 420px），不另調。
+
+### 參數（以 `docs/SPRINT_v0.4.md` 第五節為準，✅ 已確認）
+| 參數 | 預設值 |
+|---|---|
+| 障礙物數量（每關） | 3＋關卡數（上限 10） |
+| 障礙物尺寸 | 岩石 60×60、海草 40×100、氣泡柱 30×80 |
+| 撞擊減速 | ×0.4、持續 0.8s（沿用毒餌減速計時器模式） |
+| 撞擊反彈 | 速度反向 ×0.5 |
+| 食物與障礙物交互 | 食物穿過障礙物（不卡住，避免死局） |
+| AI 感知半徑 | 沿用 v0.3（200～320px、Boss 420px），不另調 |
+
+### 獨立編譯驗證（每支分支必須可獨立建置、執行）
+```bash
+cmake -B build && cmake --build build && ./build/fish_game
+```
+不得依賴其他分支尚未合併的變更；障礙物可先用佔位色塊（繪製由 feat/art 接手）。
+
 ## 相關檔案
 - `include/entity.h` / `src/entity.c` — 物件結構與更新
 - `include/physics.h` / `src/physics.c` — 碰撞偵測
@@ -52,7 +97,7 @@ git checkout feat/entities
 - [x] 魚的 AI：追逐最近食物、隨機游動
 - [x] 配合 `isPlayer`／`isBoss`／`speedMul` 調整 AI 行為（玩家魚跳過 AI、Boss 用速度倍率）
 - [x] 特殊食物（`foodType`／`attractAll` 欄位已上 develop）
-- [ ] 障礙物（v0.4 任務，見上方衝刺任務）
+- [ ] 障礙物（v0.4 任務，見上方衝刺任務與「v0.4 障礙物系統 — 實作交接」）
 
 ## 負責人
 陳樂祈
@@ -62,3 +107,5 @@ git checkout feat/entities
 2. 開發、測試（`cmake -B build && cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → 由組長 merge 回 `develop`
+
+> **Git 操作一律由組長／使用者執行**（`checkout`／`commit`／`push`／`merge`／`tag`）；agent 只修改檔案。

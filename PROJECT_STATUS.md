@@ -11,6 +11,7 @@
 |------|------|------|------|
 | v0.1 | 2026-12-15 | develop | 專案骨架建立：CMake + Raylib、物件系統、遊戲邏輯、繪圖／音效佔位層、主迴圈可執行 |
 | v0.2 | 2026-12-15 | develop → main | 美術貼圖（Kenney Fish Pack）、音效系統（吃食物／水花／BGM＋音量／靜音）、物件池與魚 AI、基礎遊戲邏輯整併 |
+| v0.3 | 2026-12-19 | develop → main | Combo 系統、關卡修正器、Boss 重設計、特殊食物、音效（倒數／暫停／Combo 升調／特殊食物）、AI 感知半徑與下沉深度門檻等玩法修正 |
 
 ---
 
@@ -19,7 +20,14 @@
 ### 🧱 feat/entities（物件系統）
 
 - **負責人**：陳樂祈
-- **目前狀態**：🔨 進行中（v0.3：AI 感知半徑＋特殊食物欄位）
+- **目前狀態**：🔨 進行中（v0.4：障礙物系統；細節與參數見 `docs/SPRINT_v0.4.md`、交接見 `docs/feat-entities.md`）
+- **v0.4 衝刺（2026-12-19，起點＝develop tip，含 v0.3 全部內容）**：
+  - [ ] 障礙物型別：`Entity` 新增 `ENTITY_OBSTACLE`／`obstacleType`（岩石／海草／氣泡柱），沿用 `foodType` precedent
+  - [ ] 碰撞規則：魚撞→減速（×0.4、0.8s）或反彈（速度反向 ×0.5）；不可穿牆、不可卡死；食物穿過障礙物
+  - [ ] 生成規則：每關開始生成（數量 3＋關卡數、上限 10），不隨時間增生
+  - [ ] 物件池：沿用池化機制，確認容量足夠
+  - [ ] AI 感知：魚的 AI 需看到並繞行障礙物（感知半徑沿用 v0.3，不另調）
+  - 範圍：只改 `include/entity.h`、`src/entity.c`（必要時 `src/physics.c`）；繪製屬 feat/art、接線屬 feat/game-logic
 - **⚠️ 重要（feat/game-logic 已改 `Entity` 結構，2026-12，Branch 前務必詳讀 `include/entity.h`）**：
   - `isPlayer`：玩家操控的魚——跳過 AI、滑鼠控制、吃到食物才計分
   - `isBoss`：Boss 魚——體型大、速度快、吃食物不計分
@@ -48,8 +56,8 @@
   - [x] 魚的 AI：追逐最近食物、隨機游動（`entity_update_ai()`）
   - [x] 物件池最佳化（`EntityPool`：free-index stack，spawn／回收 O(1)）
 - **接下來要做**：
-  - 特殊食物效果端（金魚計分、毒魚扣分／迴避）待與 game-logic 負責人協調
-  - 加入更多物件類型（障礙物）
+  - v0.4 障礙物系統（見上方 v0.4 衝刺）
+  - 特殊食物效果端已於 v0.3 由 game-logic 接線完成（計分／迴避）
 
 ### 🎮 feat/game-logic（遊戲邏輯）
 
@@ -94,7 +102,7 @@
 ### 🔊 feat/audio（音效）
 
 - **負責人**：
-- **目前狀態**：✅ v0.3 完成（待 merge 回 develop）
+- **目前狀態**：✅ v0.4 完成（`feat/audio` 領先 develop 1 個 commit `6400a7f`，已推送、待 merge）
 - **v0.2 既有**：
   - [x] 音效素材放入 `assets/audio/`：
     - `eat.wav`：吃食物「卡滋」脆音，**真實錄製**咬薯片（BigSoundBank「Eating potato chips #2」，CC0），以 `tools/trim_wav.c` 裁剪原音 ~8.0s 處大口脆咬、轉 16-bit 並正規化
@@ -112,9 +120,16 @@
   - [x] 特殊食物音：`SOUND_GOLD`（鐘形泛音清脆鈴聲）、`SOUND_POISON`（98Hz 震音低嗚）
   - [x] 新音效以 `tools/gen_audio.c` 合成（固定種子；新函式排在 splash／bgm 之後，既有檔維持位元組一致）
   - [x] 獨立編譯通過；呼叫點（倒數／暫停／Combo／特殊食物）由 feat/game-logic 接線（合併順序 audio 先於 game-logic）
+- **v0.4 新增（2026-12-19，細節見 `docs/SPRINT_v0.4.md`、接線指南見 `docs/feat-audio.md`）**：
+  - [x] 音效池化節流：`audio_play_pitched()` 以「同音效上次播放時間戳」節流，0.15s 內重複觸發跳過，避免 Combo 連吃中斷前一次播放
+  - [x] BGM 狀態 API：`BgmState { BGM_STATE_PLAYING, BGM_STATE_DUCKED, BGM_STATE_FADE_OUT }`＋`audio_set_bgm_state()`／`audio_get_bgm_state()`；`audio_update()` 每幀處理淡出（0.5s）與 ducked 音量（40%）
+  - [x] 保留 v0.3 行為：`audio_set_muted(true)` 停止 BGM、靜音時 `audio_update()` 不重啟 BGM、`audio_play()` 播放前重設音高 1.0
+  - [x] 獨立編譯通過（強制重建、無警告）；啟動測試通過（9 音效載入、音訊裝置初始化、4 秒執行期無錯誤）
+  - [ ] 呼叫點（BGM 狀態切換、撞擊／池化音效）由 feat/game-logic 接線（合併順序 audio 先於 game-logic）
 - **接下來要做**：
-  - [ ] 音效池化（同時多個同類音效時重疊播放）
-  - [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
+  - [x] 音效池化（節流實作，見上）
+  - [x] 依遊戲狀態調整 BGM 音量（BGM 狀態 API，見上）
+  - [ ] 等待組長 merge 回 `develop`（合併順序 `entities → art → audio → game-logic`）
 
 ---
 
