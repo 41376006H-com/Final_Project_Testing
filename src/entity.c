@@ -38,6 +38,7 @@ void entity_init(Entity *e, EntityType type, float x, float y)
     e->isBoss   = false;
     e->skinId   = -1;      /* -1 = 隨機外觀 */
     e->speedMul = 1.0f;
+    e->facing   = 0;       /* 渲染朝向未設定：渲染器退回 vx 符號（行為不變） */
 
     /* feat/entities 新增欄位的預設值 */
     e->senseRadius = 0.0f;   /* 食物不使用；魚於下方 switch 內給隨機值 */

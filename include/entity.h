@@ -63,6 +63,11 @@ typedef struct Entity {
     int   skinId;      /* 魚外觀 ID（0~4 對應五種 selectable 貼圖；-1 = 隨機） */
     float speedMul;    /* AI 追逐速度倍率（Boss／高關卡用；1.0 = 原速） */
 
+    /* --- 渲染朝向（feat/art 新增，2026-12，需知會使用端） --- */
+    int   facing;      /* 魚頭朝向：-1＝朝左、1＝朝右、0＝未設定（渲染退回 vx 符號）。
+                        * 由 game-logic 依滑鼠／AI 方向設定；本輪只鋪欄位＋渲染讀取，
+                        * 設定邏輯由 feat/game-logic 實作 */
+
     /* --- feat/entities 新增（2026-12，需知會使用端） --- */
     float senseRadius;  /* AI 感知半徑（像素）：只追此距離內的食物。
                          * 一般魚初始化時隨機 200～320；isBoss 的魚由 AI 端

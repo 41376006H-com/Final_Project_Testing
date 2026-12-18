@@ -278,7 +278,9 @@ static void draw_fish(const Entity *e)
 
     Rectangle src = { 0, 0, 64, 64 };
     Rectangle dst = { cx - size / 2.0f, cy - size / 2.0f, size, size };
-    if (e->vx < 0) dst.width = -dst.width;  /* 向左游時水平翻轉 */
+    /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號（行為不變） */
+    int dir = (e->facing != 0) ? e->facing : (e->vx < 0 ? -1 : 1);
+    if (dir < 0) dst.width = -dst.width;  /* 朝左時水平翻轉 */
 
     /* 旋轉原點＝貼圖中心，擺動才不會偏移 */
     DrawTexturePro(texFish[idx], src, dst, (Vector2){ 32, 32 }, angle, WHITE);
