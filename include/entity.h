@@ -13,7 +13,30 @@
 
 /* 魚 AI 參數 */
 #define ENTITY_FISH_CHASE_SPEED   100.0f  /* 追逐食物時的速度（像素/秒） */
-#define ENTITY_FISH_WANDER_SPEED   50.0f  /* 隨機游動的速度（像素/秒） */
+#define ENTITY_FISH_WANDER_SPEED   70.0f  /* 隨機游動的速度（像素/秒）（v0.3.1：50→70，游得更遠） */
+#define ENTITY_FISH_WANDER_DIR_MIN  2.0f  /* 游蕩換向最短時間間隔（秒）（v0.3.1：原固定 1~2 秒） */
+#define ENTITY_FISH_WANDER_DIR_MAX  4.0f  /* 游蕩換向最長時間間隔（秒） */
+#define ENTITY_FISH_REACT_TIME      0.4f  /* AI 鎖定新目標後的反應遲疑（秒）（v0.3.2：
+                                           * 遲疑期間視同沒看見，給玩家反應窗口） */
+
+/* 飼料水平擺動（feat/entities v0.3.1：飼料下沉時水平漂移，
+ * 正弦擺動、淨位移為零不會飄出視窗，提高 AI 攔截難度） */
+#define ENTITY_FOOD_SWAY_AMP    15.0f  /* 水平擺動位移幅度（像素） */
+#define ENTITY_FOOD_SWAY_OMEGA   1.5f  /* 擺動角速度（rad/s，週期約 4.2 秒） */
+
+/* AI 感知半徑（feat/entities v0.3：只追半徑內的食物，
+ * 以局部爭奪取代全局蜂群，解決魚群聚頂緣、飼料秒吃） */
+#define ENTITY_AI_SENSE_MIN  200.0f  /* 一般魚隨機感知半徑下限（像素） */
+#define ENTITY_AI_SENSE_MAX  320.0f  /* 一般魚隨機感知半徑上限（像素） */
+#define ENTITY_BOSS_SENSE    420.0f  /* Boss 魚固定感知半徑（像素） */
+#define ENTITY_AI_MIN_DEPTH   80.0f  /* 下沉深度門檻（像素）（v0.3.3：AI 看不見
+                                      * 中心 y 小於此值的新鮮飼料——頂緣變成
+                                      * 禁止搶食區，打破「飼料生頂緣→魚聚頂緣」
+                                      * 的自我增強循環；一般魚與 Boss 一致） */
+
+/* 玩家魚參數（feat/game-logic：滑鼠／觸控板操控） */
+#define ENTITY_PLAYER_FISH_SPEED  140.0f  /* 玩家魚最大速度（像素/秒） */
+#define ENTITY_PLAYER_ACCEL        6.0f   /* 玩家魚加速平滑係數（越大越跟手） */
 
 /* 物件池容量 */
 #define ENTITY_POOL_CAPACITY  128
@@ -33,19 +56,56 @@ typedef struct Entity {
     float height;      /* 高度 */
     bool active;       /* 是否存活（false = 可被回收） */
     float aiTimer;     /* AI 計時器：隨機游動換向倒數（僅魚使用） */
+
+    /* --- feat/game-logic 新增（2026-12，需知會物件系統負責人） --- */
+    bool  isPlayer;    /* 玩家操控的魚：跳過 AI，由滑鼠控制，吃到食物才計分 */
+    bool  isBoss;      /* Boss 魚：體型大、速度快，吃到食物不計分 */
+    int   skinId;      /* 魚外觀 ID（0~4 對應五種 selectable 貼圖；-1 = 隨機） */
+    float speedMul;    /* AI 追逐速度倍率（Boss／高關卡用；1.0 = 原速） */
+
+    /* --- 渲染朝向（feat/art 新增，2026-12，需知會使用端） --- */
+    int   facing;      /* 魚頭朝向：-1＝朝左、1＝朝右、0＝未設定（渲染退回 vx 符號）。
+                        * 由 game-logic 依滑鼠／AI 方向設定；本輪只鋪欄位＋渲染讀取，
+                        * 設定邏輯由 feat/game-logic 實作 */
+    int   facingY;     /* 魚頭垂直朝向：-1＝朝上、1＝朝下、0＝未設定（嘴巴偵測用）。
+                        * 由 game-logic 依游動／游標方向設定，讓嘴巴指向實際游動方向，
+                        * 解決「AI 斜向追逐時嘴巴水平卻吃到斜向食物」與
+                        * 「玩家斜向游時嘴巴水平卻吃不到」 */
+    float slowTimer;   /* 毒餌減速剩餘秒數（僅玩家魚有效；>0 時速度 ×0.5，
+                        * 由 game-logic 的 update_player_fish() 倒數與套用） */
+
+    /* --- feat/entities 新增（2026-12，需知會使用端） --- */
+    float senseRadius;  /* AI 感知半徑（像素）：只追此距離內的食物。
+                         * 一般魚初始化時隨機 200～320；isBoss 的魚由 AI 端
+                         * 改用 ENTITY_BOSS_SENSE（420），init 不特別處理 */
+    int   foodType;     /* 食物種類：0＝一般、1＝金、2＝毒、3＝彩虹
+                         *（僅 ENTITY_FOOD 有效，預設 0；效果屬 game-logic，
+                         * 本輪只鋪欄位：計分／迴避由 game.c／main.c 實作） */
+    bool  attractAll;   /* true＝所有 AI 忽略感知半徑追逐此食物
+                         *（彩虹飼料用，預設 false） */
+    float reactTimer;   /* AI 反應遲疑倒數（秒）：鎖定新目標後 ENTITY_FISH_REACT_TIME
+                         * 秒內視同沒看見，歸零才全速追逐；失去目標時重置
+                         *（僅 ENTITY_FISH 有效，其他類型不使用） */
 } Entity;
 
 /* 初始化物件（設定類型、位置、尺寸、初始速度） */
 void entity_init(Entity *e, EntityType type, float x, float y);
 
-/* 依 dt（秒）更新位置 */
+/* 依 dt（秒）更新位置（食物另加水平正弦擺動，見 entity.c） */
 void entity_update(Entity *e, float dt);
 
 /*
  * 魚的 AI 更新（僅對 ENTITY_FISH 生效，其他類型直接返回）。
- * 行為：
- *   - 場景中有 active 食物 → 追逐「最近」的一顆食物
- *   - 沒有食物 → 隨機游動（random wander），每 1~2 秒換一個方向
+ * 行為（v0.3：局部爭奪取代全局蜂群）：
+ *   - isPlayer 的魚直接返回（玩家魚由滑鼠控制，防衛性判斷）
+ *   - 場上有 attractAll 食物（彩虹飼料）→ 所有 AI 忽略感知半徑，追最近的一顆
+ *   - 否則追逐「自己感知半徑內」最近的一顆食物
+ *     （一般魚 200～320px、Boss 魚 420px）
+ *   - 中心 y ＜ ENTITY_AI_MIN_DEPTH（80px）的新鮮飼料一律看不見
+ *     （v0.3.3：頂緣禁止搶食區，等飼料沉入水中段才開始被追）
+ *   - 鎖定新目標後先遲疑 ENTITY_FISH_REACT_TIME（0.4 秒）才全速追逐
+ *     （v0.3.2：打散魚群反應時間，給玩家反應窗口）
+ *   - 半徑內沒有食物 → 隨機游動（random wander），每 2~4 秒換一個方向
  * 只修改速度（vx/vy），位置積分仍由 entity_update() 負責。
  *
  * all / count：整個物件陣列（用於搜尋食物）
