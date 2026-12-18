@@ -10,6 +10,7 @@
  */
 #include "renderer.h"
 #include "raylib.h"
+#include "font_codepoints.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -78,54 +79,17 @@ static bool uiFontReady = false;
 
 /*
  * 建立 LoadFontEx 所需的 codepoint 清單。
- * 涵蓋：ASCII 32~126（數字、英文、標點）＋ 本遊戲 UI 用到的中文字。
- * 中文字若不在字型內，raylib 會以 '?' 取代，不影響其他文字。
+ * v0.3（feat/art）：改用自動產生檔 include/font_codepoints.h，
+ * 由 tools/gen_font_codepoints.py 於每次建置時掃描原始碼產生。
+ * 此後新增中文 UI 字串不必手動補表。
  */
 static int *build_font_codepoints(int *outCount)
 {
-    /* ASCII 32~126 */
-    static const int asciiCount = 95;
-    /* 遊戲 UI 與訊息字串用到的非 ASCII 字（去重，含全形標點、符號）。
-     * 注意：新增中文文字時，必須把新字加入此清單，否則不會顯示。 */
-    static const int cjk[] = {
-        0x2190, /* ← */ 0x2192, /* → */ 0x2605, /* ★ */
-        0x3000, /* 　 */ 0x3001, /* 、 */
-        0x4E2D, /* 中 */ 0x4F5C, /* 作 */ 0x4F60, /* 你 */ 0x5165, /* 入 */
-        0x5167, /* 內 */ 0x5168, /* 全 */ 0x5206, /* 分 */ 0x521D, /* 初 */
-        0x5230, /* 到 */ 0x5316, /* 化 */ 0x5361, /* 卡 */ 0x53D6, /* 取 */
-        0x53EF, /* 可 */ 0x559C, /* 喜 */ 0x56DE, /* 回 */ 0x578B, /* 型 */
-        0x584A, /* 塊 */ 0x5927, /* 大 */ 0x5931, /* 失 */ 0x59CB, /* 始 */
-        0x5B57, /* 字 */ 0x5B8C, /* 完 */ 0x5BF6, /* 寶 */ 0x5C0F, /* 小 */
-        0x5DF2, /* 已 */ 0x606F, /* 息 */ 0x606D, /* 恭 */ 0x6210, /* 成 */ 0x6216, /* 或 */
-        0x6230, /* 戰 */ 0x6232, /* 戲 */ 0x6309, /* 按 */ 0x64C7, /* 擇 */ 0x64D4, /* 暫 */
-        0x6548, /* 效 */ 0x6557, /* 敗 */ 0x6574, /* 整 */ 0x6578, /* 數 */
-        0x6587, /* 文 */ 0x65B0, /* 新 */ 0x6642, /* 時 */ 0x6700, /* 最 */
-        0x6750, /* 材 */ 0x6A19, /* 標 */ 0x6A58, /* 橘 */ 0x6AFB, /* 櫻 */
-        0x6CD5, /* 法 */ 0x6D88, /* 消 */ 0x7121, /* 無 */ 0x7130, /* 焰 */
-        0x7389, /* 玉 */ 0x756B, /* 畫 */ 0x7684, /* 的 */ 0x76EE, /* 目 */
-        0x793A, /* 示 */ 0x7B2C, /* 第 */ 0x7C89, /* 粉 */ 0x7CFB, /* 系 */
-        0x7D00, /* 紀 */ 0x7D05, /* 紅 */ 0x7D20, /* 素 */ 0x7D71, /* 統 */ 0x7E8C, /* 續 */
-        0x7FE0, /* 翠 */ 0x80FD, /* 能 */ 0x8272, /* 色 */ 0x85CD, /* 藍 */
-        0x8A2D, /* 設 */ 0x8ABF, /* 調 */ 0x8F09, /* 載 */ 0x9000, /* 退 */
-        0x901A, /* 通 */ 0x904A, /* 遊 */ 0x904E, /* 過 */ 0x9054, /* 達 */
-        0x9078, /* 選 */ 0x90E8, /* 部 */ 0x91CF, /* 量 */ 0x9304, /* 錄 */
-        0x958B, /* 開 */ 0x9593, /* 間 */ 0x95DC, /* 關 */ 0x975C, /* 靜 */
-        0x9762, /* 面 */ 0x97F3, /* 音 */ 0x9810, /* 預 */ 0x986F, /* 顯 */
-        0x98DF, /* 食 */ 0x9935, /* 餵 */ 0x9AD8, /* 高 */ 0x9B5A, /* 魚 */
-        0x9F8D, /* 龍 */
-        0xFF01, /* ！ */ 0xFF08, /* （ */ 0xFF09, /* ） */
-        0xFF0C, /* ， */ 0xFF1A, /* ： */
-    };
-    int cjkCount = (int)(sizeof(cjk) / sizeof(cjk[0]));
-
-    int total = asciiCount + cjkCount;
+    int total = FONT_CODEPOINT_COUNT;
     int *cps = (int *)RL_MALLOC(sizeof(int) * (size_t)total);
     if (cps == NULL) { *outCount = 0; return NULL; }
 
-    int idx = 0;
-    for (int c = 32; c <= 126; c++) cps[idx++] = c;
-    for (int i = 0; i < cjkCount; i++) cps[idx++] = cjk[i];
-
+    memcpy(cps, font_codepoints, sizeof(int) * (size_t)total);
     *outCount = total;
     return cps;
 }
@@ -328,13 +292,43 @@ static void draw_fish(const Entity *e)
     }
 }
 
-/* 食物：小顆粒（圓形 + 高光），比色塊更像魚餌 */
+/* 食物：依 foodType 繪製不同配色（feat/art v0.3）
+ * 0＝一般（棕）、1＝金（金＋閃光）、2＝毒（暗紫）、3＝彩虹（循環色相） */
 static void draw_food(const Entity *e)
 {
     float cx = e->x + e->width / 2.0f;
     float cy = e->y + e->height / 2.0f;
-    DrawCircleV((Vector2){ cx, cy }, 5.0f, (Color){ 140, 90, 40, 255 });
-    DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, (Color){ 200, 150, 90, 255 });
+    float t = (float)GetTime();
+
+    switch (e->foodType) {
+    case 1: { /* 金：金色圓形 + 白色閃光暈 */
+        float pulse = 0.7f + 0.3f * sinf(t * 6.0f);
+        DrawCircleV((Vector2){ cx, cy }, 6.0f, (Color){ 255, 215, 0, (unsigned char)(180 * pulse) });
+        DrawCircleV((Vector2){ cx, cy }, 5.0f, (Color){ 255, 200, 0, 255 });
+        DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, (Color){ 255, 255, 200, 255 });
+        break;
+    }
+    case 2: { /* 毒：暗紫色 + 暗綠光暈 */
+        float pulse = 0.6f + 0.4f * sinf(t * 4.0f);
+        DrawCircleV((Vector2){ cx, cy }, 7.0f, (Color){ 40, 80, 40, (unsigned char)(100 * pulse) });
+        DrawCircleV((Vector2){ cx, cy }, 5.0f, (Color){ 80, 30, 100, 255 });
+        DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, (Color){ 160, 80, 180, 200 });
+        break;
+    }
+    case 3: { /* 彩虹：色相循環閃色 */
+        float hue = fmodf(t * 2.0f, 1.0f);
+        Color rainbow = ColorFromHSV(hue * 360.0f, 0.9f, 1.0f);
+        DrawCircleV((Vector2){ cx, cy }, 6.0f, (Color){ rainbow.r, rainbow.g, rainbow.b, 180 });
+        DrawCircleV((Vector2){ cx, cy }, 5.0f, rainbow);
+        DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, WHITE);
+        break;
+    }
+    default: { /* 一般：棕褐色顆粒 */
+        DrawCircleV((Vector2){ cx, cy }, 5.0f, (Color){ 140, 90, 40, 255 });
+        DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, (Color){ 200, 150, 90, 255 });
+        break;
+    }
+    }
 }
 
 void renderer_draw_entity(const Entity *e)
@@ -372,6 +366,139 @@ void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, i
 
     int x = (GetScreenWidth() - textWidth) / 2;
     renderer_draw_text(text, x, y, fontSize, r, g, b);
+}
+
+/* ===== 飄字系統（feat/art v0.3）===== */
+/* 上浮約 1 秒後淡出，供 +10／+50／−20／×N 等計分回饋使用 */
+
+#define FLOAT_TEXT_MAX  32
+#define FLOAT_TEXT_LIFE 1.0f   /* 存活秒數 */
+#define FLOAT_TEXT_RISE 40.0f  /* 上浮距離（像素） */
+
+typedef struct {
+    char text[32];
+    float x, y;
+    float life;       /* 剩餘秒數，0 = 可用 */
+    Color color;
+    int   fontSize;
+} FloatText;
+
+static FloatText floatTexts[FLOAT_TEXT_MAX];
+
+void renderer_spawn_float_text(const char *text, float x, float y, Color color, int fontSize)
+{
+    /* 找一個可用槽 */
+    for (int i = 0; i < FLOAT_TEXT_MAX; i++) {
+        if (floatTexts[i].life <= 0.0f) {
+            FloatText *ft = &floatTexts[i];
+            strncpy(ft->text, text, sizeof(ft->text) - 1);
+            ft->text[sizeof(ft->text) - 1] = '\0';
+            ft->x = x;
+            ft->y = y;
+            ft->life = FLOAT_TEXT_LIFE;
+            ft->color = color;
+            ft->fontSize = fontSize;
+            return;
+        }
+    }
+    /* 沒有空槽就忽略（不阻塞遊戲） */
+}
+
+void renderer_update_float_texts(float dt)
+{
+    for (int i = 0; i < FLOAT_TEXT_MAX; i++) {
+        if (floatTexts[i].life > 0.0f) {
+            floatTexts[i].life -= dt;
+        }
+    }
+}
+
+void renderer_draw_float_texts(void)
+{
+    for (int i = 0; i < FLOAT_TEXT_MAX; i++) {
+        FloatText *ft = &floatTexts[i];
+        if (ft->life <= 0.0f) continue;
+
+        /* 進度 0→1（1 = 剛出生，0 = 消失） */
+        float progress = ft->life / FLOAT_TEXT_LIFE;
+        float yOffset = (1.0f - progress) * FLOAT_TEXT_RISE;  /* 上浮 */
+        unsigned char alpha = (unsigned char)(progress * 255.0f); /* 淡出 */
+
+        Color c = ft->color;
+        c.a = alpha;
+
+        if (uiFontReady) {
+            DrawTextEx(uiFont, ft->text,
+                       (Vector2){ ft->x, ft->y - yOffset },
+                       (float)ft->fontSize, 1.0f, c);
+        } else {
+            DrawText(ft->text, (int)ft->x, (int)(ft->y - yOffset),
+                     ft->fontSize, c);
+        }
+    }
+}
+
+/* ===== 泡泡粒子回饋（feat/art v0.3）===== */
+/* 吃食物時產生少量泡泡上升淡出 */
+
+#define BUBBLE_PARTICLE_MAX  64
+
+typedef struct {
+    float x, y;
+    float vy;        /* 上升速度 */
+    float size;
+    float life;      /* 剩餘秒數，0 = 可用 */
+    float maxLife;
+} BubbleParticle;
+
+static BubbleParticle bubbleParticles[BUBBLE_PARTICLE_MAX];
+
+void renderer_spawn_bubbles(float x, float y, int count)
+{
+    for (int i = 0; i < count; i++) {
+        /* 找可用槽 */
+        for (int j = 0; j < BUBBLE_PARTICLE_MAX; j++) {
+            if (bubbleParticles[j].life <= 0.0f) {
+                BubbleParticle *bp = &bubbleParticles[j];
+                bp->x = x + (float)(GetRandomValue(-8, 8));
+                bp->y = y + (float)(GetRandomValue(-4, 4));
+                bp->vy = -(float)GetRandomValue(30, 70);  /* 上升 */
+                bp->size = (float)GetRandomValue(3, 7);
+                bp->maxLife = (float)GetRandomValue(6, 12) / 10.0f;  /* 0.6~1.2 秒 */
+                bp->life = bp->maxLife;
+                break;
+            }
+        }
+    }
+}
+
+void renderer_update_bubble_particles(float dt)
+{
+    for (int i = 0; i < BUBBLE_PARTICLE_MAX; i++) {
+        BubbleParticle *bp = &bubbleParticles[i];
+        if (bp->life <= 0.0f) continue;
+
+        bp->life -= dt;
+        bp->y += bp->vy * dt;
+        bp->x += sinf(bp->y * 0.05f) * 0.5f;  /* 微微橫移 */
+    }
+}
+
+void renderer_draw_bubble_particles(void)
+{
+    for (int i = 0; i < BUBBLE_PARTICLE_MAX; i++) {
+        BubbleParticle *bp = &bubbleParticles[i];
+        if (bp->life <= 0.0f) continue;
+
+        float progress = bp->life / bp->maxLife;
+        unsigned char alpha = (unsigned char)(progress * 180.0f);
+        Color c = (Color){ 200, 230, 255, alpha };
+
+        DrawCircleV((Vector2){ bp->x, bp->y }, bp->size, c);
+        /* 高光 */
+        DrawCircleV((Vector2){ bp->x - bp->size * 0.3f, bp->y - bp->size * 0.3f },
+                    bp->size * 0.3f, (Color){ 255, 255, 255, (unsigned char)(alpha * 0.6f) });
+    }
 }
 
 void renderer_close(void)

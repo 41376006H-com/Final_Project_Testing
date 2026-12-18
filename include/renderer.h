@@ -41,6 +41,18 @@ void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int
 /* 繪製置中文字（水平居中於螢幕，垂直以 y 為頂） */
 void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b);
 
+/* ===== 飄字系統（feat/art v0.3）===== */
+/* 在指定位置產生上浮淡出的文字，供計分回饋（+10、×N 等）使用 */
+void renderer_spawn_float_text(const char *text, float x, float y, Color color, int fontSize);
+void renderer_update_float_texts(float dt);
+void renderer_draw_float_texts(void);
+
+/* ===== 泡泡粒子回饋（feat/art v0.3）===== */
+/* 吃食物時產生少量泡泡上升淡出 */
+void renderer_spawn_bubbles(float x, float y, int count);
+void renderer_update_bubble_particles(float dt);
+void renderer_draw_bubble_particles(void);
+
 /* 關閉視窗與音訊裝置 */
 void renderer_close(void);
 
