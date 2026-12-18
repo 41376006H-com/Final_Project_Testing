@@ -6,8 +6,14 @@
  *       因此以程式合成 WAV 檔（自製素材，無授權問題）。
  *
  * 輸出：
- *   assets/audio/splash.wav - 水花（輕柔灑飼料感：細碎噪音 + 微小水滴叮聲）
- *   assets/audio/bgm.wav    - 背景音樂（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環）
+ *   assets/audio/splash.wav    - 水花（輕柔灑飼料感：細碎噪音 + 微小水滴叮聲）
+ *   assets/audio/bgm.wav       - 背景音樂（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環）
+ *   assets/audio/countdown.wav - 倒數警示 sting（v0.3：雙音警報 880→659Hz）
+ *   assets/audio/tick.wav      - 倒數每秒 tick（v0.3：輕量短音，可選用）
+ *   assets/audio/pause.wav     - 暫停音效（v0.3：下行滑音嗶聲）
+ *   assets/audio/resume.wav    - 恢復音效（v0.3：上行滑音嗶聲）
+ *   assets/audio/gold.wav      - 金食物清脆鈴聲（v0.3：鐘形非諧波泛音）
+ *   assets/audio/poison.wav    - 毒食物低嗚（v0.3：98Hz 震音 + LOW 噪音）
  *
  * 編譯：gcc -O2 tools/gen_audio.c -o build/gen_audio.exe -lm
  * 執行：build\gen_audio.exe assets\audio
@@ -204,6 +210,156 @@ static void gen_bgm(const char *path)
     free(buf);
 }
 
+/* ---------- 倒數警示 sting（v0.3） ---------- */
+/*
+ * 設計：雙音警報（880Hz → 659Hz 兩聲短嗶），明亮音色（基頻＋2/3 次泛音），
+ *       快起快收，總長約 0.32 秒。最後 10 秒開頭播一次，警示但不吵雜。
+ */
+static void gen_countdown(const char *path)
+{
+    const float dur = 0.32f;
+    int n = (int)(dur * SAMPLE_RATE);
+    float *buf = calloc((size_t)n, sizeof(float));
+    if (!buf) return;
+
+    /* 兩聲嗶報：{起始時間, 長度, 頻率} */
+    static const struct { float start, len, freq; } beeps[2] = {
+        { 0.00f, 0.13f, 880.00f },   /* A5  */
+        { 0.16f, 0.13f, 659.25f },   /* E5  */
+    };
+
+    for (int b = 0; b < 2; b++) {
+        int start = (int)(beeps[b].start * SAMPLE_RATE);
+        int len = (int)(beeps[b].len * SAMPLE_RATE);
+        for (int j = 0; j < len && start + j < n; j++) {
+            float lt = (float)j / SAMPLE_RATE;
+            float f = beeps[b].freq;
+            /* 明亮音色：基頻 + 2/3 次泛音 */
+            float s = sinf(2.0f * PI * f * lt)
+                    + 0.35f * sinf(2.0f * PI * 2.0f * f * lt)
+                    + 0.18f * sinf(2.0f * PI * 3.0f * f * lt);
+            float env = (1.0f - expf(-lt * 800.0f)) * expf(-lt * 14.0f);
+            buf[start + j] += s * env * 0.18f;   /* 泛音和約 1.53 → 峰值約 0.28 */
+        }
+    }
+
+    write_wav(path, buf, n);
+    free(buf);
+}
+
+/* ---------- 倒數每秒 tick（v0.3，可選用） ---------- */
+/*
+ * 設計：極短極輕的 1500Hz 正弦短嗶（約 45ms）、音量很低，
+ *       供最後 10 秒每秒提示用；game-logic 不使用亦可。
+ */
+static void gen_tick(const char *path)
+{
+    const float dur = 0.05f;
+    int n = (int)(dur * SAMPLE_RATE);
+    float *buf = calloc((size_t)n, sizeof(float));
+    if (!buf) return;
+
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SAMPLE_RATE;
+        float env = (1.0f - expf(-t * 2000.0f)) * expf(-t * 90.0f);
+        buf[i] = sinf(2.0f * PI * 1500.0f * t) * env * 0.12f;
+    }
+
+    write_wav(path, buf, n);
+    free(buf);
+}
+
+/* ---------- 暫停／恢復滑音嗶聲（v0.3） ---------- */
+/*
+ * 設計：頻率線性滑動的嗶聲，相位累積合成避免不連續爆音。
+ *       pause＝下行（540→270Hz，「降下」感）、resume＝上行（270→540Hz，「升起」感）。
+ */
+static void gen_glide(const char *path, float f0, float f1, float vol)
+{
+    const float dur = 0.16f;
+    int n = (int)(dur * SAMPLE_RATE);
+    float *buf = calloc((size_t)n, sizeof(float));
+    if (!buf) return;
+
+    float phase = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SAMPLE_RATE;
+        float f = f0 + (f1 - f0) * (t / dur);      /* 線性滑音 */
+        phase += 2.0f * PI * f / SAMPLE_RATE;      /* 相位累積 → 頻率連續 */
+        float env = (1.0f - expf(-t * 900.0f)) * expf(-t * 16.0f);
+        buf[i] = sinf(phase) * env * vol;
+    }
+
+    write_wav(path, buf, n);
+    free(buf);
+}
+
+/* ---------- 金食物：清脆鈴聲（v0.3） ---------- */
+/*
+ * 設計：鐘形非諧波泛音（1, 2.0, 2.98, 4.2 × f0），高音泛音衰減更快，
+ *       快 attack（約 1ms）→ 清脆「叮」聲。f0 = 1318.5Hz（E6）。
+ */
+static void gen_gold(const char *path)
+{
+    const float dur = 0.55f;
+    int n = (int)(dur * SAMPLE_RATE);
+    float *buf = calloc((size_t)n, sizeof(float));
+    if (!buf) return;
+
+    static const float ratio[4] = { 1.0f, 2.0f, 2.98f, 4.2f };
+    static const float amp[4]   = { 1.0f, 0.55f, 0.32f, 0.18f };
+    static const float decy[4]  = { 6.0f, 9.0f, 13.0f, 17.0f };
+    const float f0 = 1318.5f;
+
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SAMPLE_RATE;
+        float env = 1.0f - expf(-t * 1200.0f);     /* 快 attack */
+        float s = 0.0f;
+        for (int k = 0; k < 4; k++) {
+            s += sinf(2.0f * PI * f0 * ratio[k] * t) * amp[k] * expf(-t * decy[k]);
+        }
+        buf[i] = s * env * 0.14f;                  /* 泛音和約 2.05 → 峰值約 0.29 */
+    }
+
+    write_wav(path, buf, n);
+    free(buf);
+}
+
+/* ---------- 毒食物：低嗚（v0.3） ---------- */
+/*
+ * 設計：98Hz（G2）＋147Hz（五度）正弦，5.5Hz 震音（約 1.5% 深度）營造不詳搖曳感，
+ *       混入少量低通噪音增加「呼吸感」。慢 attack、長 release，總長 1.0 秒。
+ */
+static void gen_poison(const char *path)
+{
+    const float dur = 1.0f;
+    int n = (int)(dur * SAMPLE_RATE);
+    float *buf = calloc((size_t)n, sizeof(float));
+    if (!buf) return;
+
+    float lp = 0.0f;
+    for (int i = 0; i < n; i++) {
+        float t = (float)i / SAMPLE_RATE;
+        /* 震音：5.5Hz、深度約 1.5% */
+        float vib = 1.0f + 0.015f * sinf(2.0f * PI * 5.5f * t);
+        float s = sinf(2.0f * PI * 98.0f * vib * t)
+                + 0.4f * sinf(2.0f * PI * 147.0f * t);
+        /* 低通噪音：呼吸感（單極低通，係數小 → 只留低頻） */
+        float noise = ((float)rand() / (float)RAND_MAX) * 2.0f - 1.0f;
+        lp += 0.08f * (noise - lp);
+        s += lp * 0.5f;
+        /* 包絡：慢 attack（約 0.12s）＋ 0.45s 後長 release */
+        float env = (1.0f - expf(-t * 12.0f)) * expf(-fmaxf(0.0f, t - 0.45f) * 9.0f);
+        /* 結尾 30ms 淡出，避免截斷爆音 */
+        float fade = 1.0f;
+        if (t > dur - 0.03f) fade = (dur - t) / 0.03f;
+        buf[i] = s * env * fade * 0.14f;
+    }
+
+    write_wav(path, buf, n);
+    free(buf);
+}
+
 int main(int argc, char **argv)
 {
     const char *outDir = (argc > 1) ? argv[1] : "assets/audio";
@@ -216,6 +372,26 @@ int main(int argc, char **argv)
 
     snprintf(path, sizeof(path), "%s/bgm.wav", outDir);
     gen_bgm(path);
+
+    /* v0.3 新音效：排在 splash／bgm 之後產生，
+     * 確保既有檔案（含 rand() 序列）維持位元組一致 */
+    snprintf(path, sizeof(path), "%s/countdown.wav", outDir);
+    gen_countdown(path);
+
+    snprintf(path, sizeof(path), "%s/tick.wav", outDir);
+    gen_tick(path);
+
+    snprintf(path, sizeof(path), "%s/pause.wav", outDir);
+    gen_glide(path, 540.0f, 270.0f, 0.22f);   /* 暫停：下行嗶聲 */
+
+    snprintf(path, sizeof(path), "%s/resume.wav", outDir);
+    gen_glide(path, 270.0f, 540.0f, 0.22f);   /* 恢復：上行嗶聲 */
+
+    snprintf(path, sizeof(path), "%s/gold.wav", outDir);
+    gen_gold(path);
+
+    snprintf(path, sizeof(path), "%s/poison.wav", outDir);
+    gen_poison(path);
 
     return 0;
 }

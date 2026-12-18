@@ -6,9 +6,15 @@
  * 音量以 SetMasterVolume 統一控制，靜音時停止 BGM 並將主音量設為 0。
  *
  * 音效檔來源（見 assets/audio/CREDITS.md）：
- *   - eat.wav    真實錄製咬薯片脆音（BigSoundBank，CC0），裁剪自原音 ~8.0s
- *   - splash.wav tools/gen_audio.c 合成（水花）
- *   - bgm.wav    tools/gen_audio.c 合成（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環）
+ *   - eat.wav       真實錄製咬薯片脆音（BigSoundBank，CC0），裁剪自原音 ~8.0s
+ *   - splash.wav    tools/gen_audio.c 合成（水花）
+ *   - bgm.wav       tools/gen_audio.c 合成（Cmaj7-Am7-Fmaj7-G7 悠閒和弦墊，16 秒無縫循環）
+ *   - countdown.wav tools/gen_audio.c 合成（倒數警示 sting，雙音警報）
+ *   - tick.wav      tools/gen_audio.c 合成（倒數每秒 tick，輕量短音）
+ *   - pause.wav     tools/gen_audio.c 合成（暫停，下行嗶聲）
+ *   - resume.wav    tools/gen_audio.c 合成（恢復，上行嗶聲）
+ *   - gold.wav      tools/gen_audio.c 合成（金食物，清脆鈴聲）
+ *   - poison.wav    tools/gen_audio.c 合成（毒食物，低嗚）
  */
 #include "audio.h"
 #include "raylib.h"
@@ -16,9 +22,15 @@
 
 /* 音效檔路徑（相對於執行目錄） */
 static const char *SOUND_FILES[SOUND_COUNT] = {
-    [SOUND_EAT]    = "assets/audio/eat.wav",
-    [SOUND_SPLASH] = "assets/audio/splash.wav",
-    [SOUND_BGM]    = "assets/audio/bgm.wav",
+    [SOUND_EAT]       = "assets/audio/eat.wav",
+    [SOUND_SPLASH]    = "assets/audio/splash.wav",
+    [SOUND_BGM]       = "assets/audio/bgm.wav",
+    [SOUND_COUNTDOWN] = "assets/audio/countdown.wav",
+    [SOUND_TICK]      = "assets/audio/tick.wav",
+    [SOUND_PAUSE]     = "assets/audio/pause.wav",
+    [SOUND_RESUME]    = "assets/audio/resume.wav",
+    [SOUND_GOLD]      = "assets/audio/gold.wav",
+    [SOUND_POISON]    = "assets/audio/poison.wav",
 };
 
 static Sound  s_sounds[SOUND_COUNT];
@@ -50,18 +62,42 @@ bool audio_init(void)
 
     apply_volume();
     s_initialized = true;
-    printf("[audio] 音效系統初始化完成（eat=%d splash=%d bgm=%d）\n",
-           s_loaded[SOUND_EAT], s_loaded[SOUND_SPLASH], s_loaded[SOUND_BGM]);
+    printf("[audio] 音效系統初始化完成（eat=%d splash=%d bgm=%d countdown=%d tick=%d "
+           "pause=%d resume=%d gold=%d poison=%d）\n",
+           s_loaded[SOUND_EAT], s_loaded[SOUND_SPLASH], s_loaded[SOUND_BGM],
+           s_loaded[SOUND_COUNTDOWN], s_loaded[SOUND_TICK],
+           s_loaded[SOUND_PAUSE], s_loaded[SOUND_RESUME],
+           s_loaded[SOUND_GOLD], s_loaded[SOUND_POISON]);
     return s_loaded[SOUND_EAT] || s_loaded[SOUND_SPLASH];
 }
 
 void audio_play(SoundId id)
 {
+    audio_play_pitched(id, 1.0f);
+}
+
+void audio_play_pitched(SoundId id, float pitch)
+{
     if (!s_initialized || s_muted) return;
     if (id < 0 || id >= SOUND_COUNT) return;
     if (!s_loaded[id]) return;
 
+    /* 音高夾限，避免異常參數產生怪聲 */
+    if (pitch < 0.5f) pitch = 0.5f;
+    if (pitch > 2.0f) pitch = 2.0f;
+
+    /* 每次播放前重設音高：SetSoundPitch 會殘留在串流緩衝區上，
+     * 不重設的話下一次 audio_play() 會沿用上次 Combo 升調的音高 */
+    SetSoundPitch(s_sounds[id], pitch);
     PlaySound(s_sounds[id]);
+}
+
+float audio_combo_pitch(int combo)
+{
+    /* Combo 倍數 1~5 → 音高 1.0 → 1.5（線性；上限與 game-logic 的 Combo 上限一致） */
+    if (combo < 1) combo = 1;
+    if (combo > 5) combo = 5;
+    return 1.0f + 0.125f * (float)(combo - 1);
 }
 
 void audio_update(void)

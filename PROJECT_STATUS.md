@@ -94,8 +94,8 @@
 ### 🔊 feat/audio（音效）
 
 - **負責人**：
-- **目前狀態**：✅ 完成
-- **本次新增**：
+- **目前狀態**：✅ v0.3 完成（待 merge 回 develop）
+- **v0.2 既有**：
   - [x] 音效素材放入 `assets/audio/`：
     - `eat.wav`：吃食物「卡滋」脆音，**真實錄製**咬薯片（BigSoundBank「Eating potato chips #2」，CC0），以 `tools/trim_wav.c` 裁剪原音 ~8.0s 處大口脆咬、轉 16-bit 並正規化
     - `splash.wav`：水花，自製合成（`tools/gen_audio.c`）
@@ -105,6 +105,13 @@
   - [x] 靜音切換：`audio_toggle_muted()`，按鍵 `M`（靜音時停止 BGM）
   - [x] BGM 循環：`audio_update()` 每幀偵測，未播放時自動重新播放
   - [x] 食物生成時播放水花音效；UI 顯示音量／靜音狀態
+- **v0.3 新增（2026-12，細節見 `docs/SPRINT_v0.3.md`、接線指南見 `docs/feat-audio.md`）**：
+  - [x] 倒數警示音：`SOUND_COUNTDOWN`（雙音警報 sting，最後 10 秒開頭播一次）＋ `SOUND_TICK`（每秒 tick，可選用）
+  - [x] 暫停／恢復音效：`SOUND_PAUSE`（下行嗶聲）／`SOUND_RESUME`（上行嗶聲）
+  - [x] Combo 升調：`audio_play_pitched(id, pitch)` ＋ `audio_combo_pitch(combo)`（倍數 1~5 → 音高 1.0 → 1.5）；`audio_play()` 每次播放重設音高 1.0，升調不殘留
+  - [x] 特殊食物音：`SOUND_GOLD`（鐘形泛音清脆鈴聲）、`SOUND_POISON`（98Hz 震音低嗚）
+  - [x] 新音效以 `tools/gen_audio.c` 合成（固定種子；新函式排在 splash／bgm 之後，既有檔維持位元組一致）
+  - [x] 獨立編譯通過；呼叫點（倒數／暫停／Combo／特殊食物）由 feat/game-logic 接線（合併順序 audio 先於 game-logic）
 - **接下來要做**：
   - [ ] 音效池化（同時多個同類音效時重疊播放）
   - [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
