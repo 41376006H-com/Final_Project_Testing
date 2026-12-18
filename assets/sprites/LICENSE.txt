@@ -26,3 +26,13 @@
 	• Twitter:	 twitter.com/KenneyNL
 	• BlueSky:	 kenney.bsky.social
 	• Instagram:	 instagram.com/kenney_nl
+
+			------------------------------
+
+	Boss Sprites (boss_1.png … boss_4.png)
+
+	Original work created for this project, drawn procedurally by
+	the project team (see tools/make_boss_sprite.py).
+	Reference photos (boss_1..4.jpeg) were used for inspiration only;
+	they are NOT committed and no third-party assets are included or
+	derived from.

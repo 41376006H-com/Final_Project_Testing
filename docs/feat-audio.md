@@ -6,11 +6,11 @@
 ## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
 - [ ] **音效池化**：同一音效短間隔重複觸發不中斷前一次播放（Combo 連吃情境）；實作方式（多通道或節流）由本分支決定
-- [ ] **BGM 狀態音量**：PLAYING 正常、暫停／選單降低、GAME_OVER 淡出或停止（與組長確認）；API 供 game-logic 呼叫
+- [ ] **BGM 狀態音量**：PLAYING 正常、暫停／選單降低、GAME_OVER **淡出 0.5s 後停止（已定案）**；API 供 game-logic 呼叫
 - [ ] **API 文件**：新 API 寫入下方接線指南，供 game-logic 使用
 
 **Acceptance**：獨立編譯通過；Combo 連吃音效不互相中斷；BGM 音量隨狀態變化。
-⚠️ 參數以 `docs/SPRINT_v0.4.md` 第五節為準，開工前需組長確認。
+⚠️ 參數以 `docs/SPRINT_v0.4.md` 第五節為準（✅ 已確認）。
 
 ## 🔌 v0.4 API 接線指南（供 feat/game-logic）
 
