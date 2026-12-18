@@ -5,14 +5,30 @@
 
 ## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
 
-- [ ] **倒數警示音**：最後 10 秒開頭 sting 一次（可選：每秒 tick）
-- [ ] **暫停／恢復音效**：切換暫停時播放
-- [ ] **Combo 升調**：吃食物音效 `SetSoundPitch` 隨 Combo 倍數 1.0 → 1.5
-- [ ] **特殊食物音**：金＝清脆鈴聲、毒＝低嗚（素材可沿用 `tools/gen_audio.c` 自製合成）
+- [x] **倒數警示音**：`SOUND_COUNTDOWN`（雙音警報 sting，最後 10 秒開頭播一次）；另備 `SOUND_TICK`（每秒 tick，可選用）
+- [x] **暫停／恢復音效**：`SOUND_PAUSE`（下行嗶聲）／`SOUND_RESUME`（上行嗶聲），切換暫停時播放
+- [x] **Combo 升調**：`audio_play_pitched(SOUND_EAT, audio_combo_pitch(combo))`——倍數 1~5 → 音高 1.0 → 1.5（線性）
+- [x] **特殊食物音**：`SOUND_GOLD`（清脆鈴聲）、`SOUND_POISON`（低嗚），素材以 `tools/gen_audio.c` 自製合成
 
-（下方既有待辦「音效池化、BGM 依狀態音量」不強制排入本輪，有餘力再做。）
+**Acceptance**：✅ 獨立編譯通過（`cmake -B build && cmake --build build`）；新音效已產生並可播放、靜音／音量鍵仍正常（`audio_play*` 共用靜音／音量邏輯）。
 
-**Acceptance**：獨立編譯通過；新音效正常播放、靜音／音量鍵仍正常。
+## 🔌 v0.3 API 接線指南（供 feat/game-logic）
+
+音效層只負責「播放」，**呼叫點由 game-logic 接**（合併順序：audio 先於 game-logic）：
+
+| 情境 | 呼叫方式 |
+|------|----------|
+| 倒數進入最後 10 秒（開頭一次） | `audio_play(SOUND_COUNTDOWN);` |
+| 倒數每秒提示（可選） | `audio_play(SOUND_TICK);` |
+| 切換暫停（依新狀態選） | 暫停中→`audio_play(SOUND_RESUME);`／恢復中→`audio_play(SOUND_PAUSE);` |
+| 玩家吃食物（含 Combo） | `audio_play_pitched(SOUND_EAT, audio_combo_pitch(combo));`（無 Combo 時 `audio_play(SOUND_EAT);` 即可） |
+| 吃到金食物 | `audio_play(SOUND_GOLD);`（可與吃食物音疊加） |
+| 吃到毒食物 | `audio_play(SOUND_POISON);` |
+
+注意：
+- `audio_play()` 每次播放前會把音高重設為 1.0，Combo 升調不會殘留到下一次。
+- 所有播放都經過靜音／主音量檢查，`M`／`-`／`=` 鍵行為不變。
+- 新音效檔若載入失敗（檔缺失）只會印警告、不影響其他音效，遊戲可繼續執行。
 
 ## 相關檔案
 - `include/audio.h` / `src/audio.c` — 音效抽象層（raylib Audio 封裝）
