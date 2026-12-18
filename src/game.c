@@ -39,8 +39,11 @@ int game_level_target(int level)
 
 int game_level_opponents(int level)
 {
-    /* 開關競爭魚數量：4 + 關卡（第 1 關 5 尾 … 第 20 關 24 尾） */
-    return 4 + level;
+    /* 開關競爭魚數量（v0.3 修正）：3 + 關卡/2，曲線較平緩
+     * （第 1 關 3 尾、第 3 關 4 尾、第 20 關 13 尾）。
+     * 原公式 4 + 關卡搭配「每 10 秒補 1 尾」的機制會越積越多，
+     * 該補魚機制已一併移除（魚群只在關卡切換時同步）。 */
+    return 3 + level / 2;
 }
 
 float game_level_speed_mul(int level)
@@ -51,26 +54,19 @@ float game_level_speed_mul(int level)
 
 float game_boss_speed_mul(int level)
 {
-    /* Boss 速度倍率；難度順序 20 > 15 > 10 > 5 */
-    switch (level) {
-    case 5:  return 1.20f;   /* 小 Boss（最簡單） */
-    case 15: return 1.35f;   /* 小 Boss（較難） */
-    case 10: return 1.45f;   /* 大 Boss（更難） */
-    case 20: return 1.60f;   /* 大 Boss（最難） */
-    default: return 1.0f;
-    }
+    /* Boss 速度倍率（v0.3 重設計）：一律 0.7，比一般對手（≥0.8）慢，
+     * 讓 Boss 變成「大而慢、靠範圍搶食」的威脅而非純速度壓制。
+     * 難度差異改由體型倍率（game_boss_size_mul）與關卡修飾詞表現。 */
+    (void)level;
+    return 0.7f;
 }
 
 float game_boss_size_mul(int level)
 {
-    /* Boss 體型倍率（相對一般魚 40×20） */
-    switch (level) {
-    case 5:  return 1.4f;    /* 小 Boss */
-    case 15: return 1.5f;
-    case 10: return 1.8f;    /* 大 Boss */
-    case 20: return 2.0f;
-    default: return 1.0f;
-    }
+    /* Boss 體型倍率（v0.3 重設計）：一律 ×2（相對一般魚 40×20），
+     * AABB 變大＝吃食物範圍變大，搭配 speedMul 0.7 的「大而慢」設計 */
+    (void)level;
+    return 2.0f;
 }
 
 /* ===== 最高分持久化 ===== */
@@ -119,6 +115,7 @@ void game_init(Game *g)
     g->bannerTimer = 0.0f;
     g->banner[0] = '\0';
     g->paused = false;
+    game_reset_combo(g);
 }
 
 void game_goto_select(Game *g)
@@ -149,6 +146,7 @@ void game_start_run(Game *g)
     g->bannerTimer = 0.0f;
     g->banner[0] = '\0';
     g->paused = false;
+    game_reset_combo(g);
 }
 
 /* 時間到：結算本關（通過 → 下一關；未通過 → 遊戲結束） */
@@ -191,6 +189,7 @@ void game_update(Game *g, float dt)
     g->spawnTimer += dt;
     g->timeLeft -= dt;
     g->elapsed += dt;
+    game_update_combo(g, dt);   /* Combo 視窗倒數（v0.3） */
 
     if (g->timeLeft <= 0.0f) {
         g->timeLeft = 0.0f;
@@ -210,11 +209,15 @@ bool game_should_spawn_food(Game *g)
     return false;
 }
 
-void game_on_food_eaten(Game *g)
+/* 玩家魚吃到食物時呼叫（加計分、即時更新最高分）。
+ * v0.3：分數改由呼叫端用 game_combo_tick() 取得的倍數計算後傳入，
+ *       此函式只負責「加減分＋最高分持久化」，不再寫死 SCORE_PER_FOOD。 */
+void game_on_food_eaten(Game *g, int points)
 {
     if (g->paused) return;   /* 暫停中不吃食物（理論上不會發生，防御性檢查） */
 
-    g->score += SCORE_PER_FOOD;
+    g->score += points;
+    if (g->score < 0) g->score = 0;   /* 毒餌扣分不低於 0 */
 
     /* 即時更新並持久化最高分（寫檔只在破紀錄時發生，頻率極低） */
     if (g->score > g->highScore) {
@@ -234,4 +237,81 @@ void game_toggle_pause(Game *g)
 {
     if (g->state != GAME_STATE_PLAYING) return;
     g->paused = !g->paused;
+    /* 暫停／恢復音效由呼叫端（main.c）依切換後的狀態播放，
+     * 此處不直接呼叫 audio，維持 game.c 不依賴音訊層。 */
+}
+
+/* ===== Combo 系統（v0.3 新增） ===== */
+
+void game_reset_combo(Game *g)
+{
+    g->combo = 0;
+    g->comboTimer = 0.0f;
+}
+
+/* 玩家吃到「一般／金」食物時呼叫：回傳本次倍數（1~5），並刷新 Combo 視窗。
+ * 回傳後呼叫端用 SCORE_PER_FOOD × 倍數（或金食物 +50 × 倍數）計分。 */
+int game_combo_tick(Game *g)
+{
+    if (g->comboTimer > 0.0f) {
+        g->combo++;
+        if (g->combo > GAME_COMBO_MAX) g->combo = GAME_COMBO_MAX;
+    } else {
+        g->combo = 1;   /* 視窗已過：重新起算 */
+    }
+    g->comboTimer = GAME_COMBO_WINDOW;
+    return g->combo;
+}
+
+/* 玩家吃到「毒」食物：Combo 中斷（倍數歸 1、視窗重置），回傳 −20 分。
+ * 減速效果由呼叫端（main.c）套用在玩家魚上。 */
+int game_combo_break(Game *g)
+{
+    g->combo = 0;
+    g->comboTimer = 0.0f;
+    return -20;
+}
+
+/* 每幀呼叫：Combo 視窗倒數，歸零時倍數失效（下次吃重新起算） */
+void game_update_combo(Game *g, float dt)
+{
+    if (g->comboTimer > 0.0f) {
+        g->comboTimer -= dt;
+        if (g->comboTimer <= 0.0f) {
+            g->comboTimer = 0.0f;
+            g->combo = 0;
+        }
+    }
+}
+
+/* ===== 關卡修飾詞（v0.3 新增） ===== */
+
+/* 第 3 關起每關一個，依關卡循環三種：海流漂移 → 高速下沉 → 對手加速 */
+GameModifier game_level_modifier(int level)
+{
+    if (level < 3) return MODIFIER_NONE;
+    return (GameModifier)(((level - 3) % 3) + 1);
+}
+
+/* 修飾詞中文名稱（HUD 顯示用；MODIFIER_NONE 回傳空字串） */
+const char *game_modifier_name(GameModifier m)
+{
+    switch (m) {
+    case MODIFIER_DRIFT:   return "海流漂移";
+    case MODIFIER_SINK:    return "高速下沉";
+    case MODIFIER_HASTE:   return "對手加速";
+    default:               return "";
+    }
+}
+
+/* 修飾詞對「食物下沉速度」的倍率（只有高速下沉會加快） */
+float game_modifier_sink_mul(GameModifier m)
+{
+    return (m == MODIFIER_SINK) ? 1.8f : 1.0f;
+}
+
+/* 修飾詞對「對手速度倍率」的加成（只有對手加速會 +30%） */
+float game_modifier_speed_bonus(GameModifier m)
+{
+    return (m == MODIFIER_HASTE) ? 0.3f : 0.0f;
 }

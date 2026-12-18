@@ -67,6 +67,12 @@ typedef struct Entity {
     int   facing;      /* 魚頭朝向：-1＝朝左、1＝朝右、0＝未設定（渲染退回 vx 符號）。
                         * 由 game-logic 依滑鼠／AI 方向設定；本輪只鋪欄位＋渲染讀取，
                         * 設定邏輯由 feat/game-logic 實作 */
+    int   facingY;     /* 魚頭垂直朝向：-1＝朝上、1＝朝下、0＝未設定（嘴巴偵測用）。
+                        * 由 game-logic 依游動／游標方向設定，讓嘴巴指向實際游動方向，
+                        * 解決「AI 斜向追逐時嘴巴水平卻吃到斜向食物」與
+                        * 「玩家斜向游時嘴巴水平卻吃不到」 */
+    float slowTimer;   /* 毒餌減速剩餘秒數（僅玩家魚有效；>0 時速度 ×0.5，
+                        * 由 game-logic 的 update_player_fish() 倒數與套用） */
 
     /* --- feat/entities 新增（2026-12，需知會使用端） --- */
     float senseRadius;  /* AI 感知半徑（像素）：只追此距離內的食物。
