@@ -7,6 +7,10 @@
  *   - 20 關卡制：分數跨關累計，達標才進入下一關
  *   - Boss 關：5/15 小 Boss、10/20 大 Boss（難度 20 > 15 > 10 > 5）
  *   - 只有玩家魚計分（競爭魚與 Boss 搶食物但不計分）
+ *
+ * v0.3 第二輪（2026-12）：
+ *   - 暫停功能（P／ESC，僅 PLAYING 有效）
+ *   - 倒數警示（最後 10 秒計時變紅）
  */
 #ifndef GAME_H
 #define GAME_H
@@ -45,6 +49,7 @@ typedef struct Game {
     bool  allCleared;       /* 是否已通過全部 20 關 */
     float bannerTimer;      /* 關卡橫幅提示剩餘秒數 */
     char  banner[64];       /* 關卡橫幅文字（如「第 3 關 通過！」） */
+    bool  paused;           /* 暫停中（僅 PLAYING 有效；遊戲計時凍結） */
 } Game;
 
 /* 初始化遊戲（進入選單狀態、讀取最高分） */
@@ -79,5 +84,8 @@ void game_on_food_eaten(Game *g);
 
 /* 是否打破最高分記錄（結束畫面顯示用） */
 bool game_is_new_high_score(const Game *g);
+
+/* 切換暫停（僅 PLAYING 有效；暫停中遊戲計時與生成全部凍結） */
+void game_toggle_pause(Game *g);
 
 #endif /* GAME_H */
