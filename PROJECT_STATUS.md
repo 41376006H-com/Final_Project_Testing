@@ -19,7 +19,7 @@
 ### 🧱 feat/entities（物件系統）
 
 - **負責人**：陳樂祈
-- **目前狀態**：🔨 進行中（v0.3：AI 感知半徑＋特殊食物欄位）
+- **目前狀態**：✅ v0.4 完成（障礙物系統，待 merge 回 develop；遊戲內生效需 game-logic 接線）
 - **⚠️ 重要（feat/game-logic 已改 `Entity` 結構，2026-12，Branch 前務必詳讀 `include/entity.h`）**：
   - `isPlayer`：玩家操控的魚——跳過 AI、滑鼠控制、吃到食物才計分
   - `isBoss`：Boss 魚——體型大、速度快、吃食物不計分
@@ -41,6 +41,13 @@
     - 新常數 `ENTITY_AI_MIN_DEPTH 80.0f`：AI 兩個搜尋迴圈（attractAll＋感知半徑）都跳過「中心 y ＜ 80px」的新鮮飼料——頂緣變成禁止搶食區，打破「飼料生頂緣→魚聚頂緣→下一顆還是被截」的自我增強循環
     - 一般魚與 Boss 一致；玩家魚不受影響（AI 本來就 early return）；場上飼料全在門檻上方時魚自然游蕩
     - 疊加 v0.3.2 遲疑：飼料落水後約 2.7 秒（沉 80px ≈2.3s＋遲疑 0.4s）魚群才開始反應，攔截點分散在整個水層
+- **v0.4 障礙物系統（2026-12-19，參數經組長確認，細節見 `docs/SPRINT_v0.4.md` 第五節）**：
+  - [x] 新型別 `ENTITY_OBSTACLE`＋欄位 `obstacleType`（0岩石／1海草／2氣泡柱）、`obstacleSlowTimer`（與毒餌 `slowTimer` 獨立，避免減速效果互相干擾）；尺寸岩石 60×60／海草 40×100／氣泡柱 30×80（單一來源 `entity_obstacle_size()`）
+  - [x] `entity_spawn_obstacles()`：數量 min(3＋關卡, 10)、子類型隨機；海草錨定海底、其餘頂界 ≥ `ENTITY_AI_MIN_DEPTH`（保留頂緣餵食區）；彼此間距 ≥12px、避開既有魚、距視窗邊緣 ≥20px；靜止不增生；回傳實際生成數
+  - [x] `entity_obstacle_response()`：只檢查魚×障礙物（食物穿過，避免死局）；最小穿透軸推出（不穿牆不卡死）；朝障礙物速度分量反向 ×0.5 反彈＋啟動 0.8s ×0.4 減速
+  - [x] AI 閃避：`entity_ai_avoid_obstacles()` 於追逐／游蕩尾端疊加排斥向量（強度隨距離線性衰減、零距離備援、疊加後夾回速度上限），魚繞弧而行不撞死在原地
+  - [x] 物件池容量確認：魚≈4＋食物＋障礙物≤10 ≪ 128
+  - ⚠️ 接線邊界：兩個新 API 的呼叫點屬 feat/game-logic（`game.c`／`main.c`），本分支不改——本分支可編譯可執行，但遊戲內暫時不出現障礙物（預期邊界，非缺陷）
 - **v0.2 既有建設**：
   - [x] `Entity` 通用結構（位置、速度、尺寸、active 旗標）
   - [x] 魚（游動、撞牆反彈）與食物（下沉）的初始化與更新
@@ -48,8 +55,8 @@
   - [x] 魚的 AI：追逐最近食物、隨機游動（`entity_update_ai()`）
   - [x] 物件池最佳化（`EntityPool`：free-index stack，spawn／回收 O(1)）
 - **接下來要做**：
+  - 等 feat/game-logic 接線 `entity_spawn_obstacles()`／`entity_obstacle_response()` 後進行實際遊玩測試（魚繞障、撞擊回饋）
   - 特殊食物效果端（金魚計分、毒魚扣分／迴避）待與 game-logic 負責人協調
-  - 加入更多物件類型（障礙物）
 
 ### 🎮 feat/game-logic（遊戲邏輯）
 

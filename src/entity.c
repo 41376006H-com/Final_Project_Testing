@@ -21,6 +21,18 @@ static void entity_seed_random(void)
     }
 }
 
+/* 障礙物尺寸表（v0.4，尺寸的單一來源；參數經組長確認，
+ * 見 docs/SPRINT_v0.4.md 第五節）。
+ * entity_init() 與 entity_spawn_obstacles() 共用，確保尺寸一致。 */
+static void entity_obstacle_size(int obstacleType, float *w, float *h)
+{
+    switch (obstacleType) {
+    case 1:  *w = 40.0f; *h = 100.0f; break;  /* 海草：細高、錨定海底 */
+    case 2:  *w = 30.0f; *h = 80.0f;  break;  /* 氣泡柱：細長 */
+    default: *w = 60.0f; *h = 60.0f;  break;  /* 岩石：方形（預設） */
+    }
+}
+
 void entity_init(Entity *e, EntityType type, float x, float y)
 {
     entity_seed_random();   /* 播種一次即可（helper 內部只播一次） */
@@ -47,6 +59,8 @@ void entity_init(Entity *e, EntityType type, float x, float y)
     e->foodType    = 0;      /* 預設一般食物 */
     e->attractAll  = false;  /* 預設不全域吸引 */
     e->reactTimer  = 0.0f;   /* 食物不使用；魚於下方 switch 內給初始遲疑值 */
+    e->obstacleType      = 0;    /* 預設岩石（spawn 函數會依子類型重設尺寸） */
+    e->obstacleSlowTimer = 0.0f; /* 無減速（物件池重用槽位需重設） */
 
     switch (type) {
     case ENTITY_FISH:
@@ -72,6 +86,14 @@ void entity_init(Entity *e, EntityType type, float x, float y)
          * 隨機初始相位，避免多顆飼料的擺動同步 */
         e->aiTimer = (float)(rand() % 628) / 100.0f;   /* 0 ~ 2π */
         break;
+
+    case ENTITY_OBSTACLE:
+        /* 尺寸依 obstacleType（spawn 函數設完子類型後會再呼叫
+         * entity_obstacle_size() 重設；未設時預設岩石尺寸） */
+        entity_obstacle_size(e->obstacleType, &e->width, &e->height);
+        e->vx = 0.0f;   /* 障礙物靜止，不隨時間增生 */
+        e->vy = 0.0f;
+        break;
     }
 }
 
@@ -79,14 +101,79 @@ void entity_update(Entity *e, float dt)
 {
     if (!e->active) return;
 
-    e->x += e->vx * dt;
-    e->y += e->vy * dt;
+    /* 障礙物撞擊減速（v0.4）：obstacleSlowTimer > 0 時位移 ×0.4，
+     * 玩家與 AI 魚皆適用（玩家感受到減速回饋、AI 撞擊後變慢）；
+     * 與毒餌 slowTimer 獨立（毒餌由 game-logic 的 update_player_fish 套用） */
+    float slowFactor = 1.0f;
+    if (e->type == ENTITY_FISH && e->obstacleSlowTimer > 0.0f) {
+        e->obstacleSlowTimer -= dt;
+        if (e->obstacleSlowTimer < 0.0f) e->obstacleSlowTimer = 0.0f;
+        slowFactor = ENTITY_OBSTACLE_SLOW_FACTOR;
+    }
+
+    e->x += e->vx * dt * slowFactor;
+    e->y += e->vy * dt * slowFactor;
 
     /* 飼料水平擺動（v0.3.1）：下沉時正弦擺動，淨位移為零不會飄出視窗
      *（aiTimer 重用為相位累加器；食物不使用此欄位） */
     if (e->type == ENTITY_FOOD) {
         e->aiTimer += ENTITY_FOOD_SWAY_OMEGA * dt;
         e->x += cosf(e->aiTimer) * ENTITY_FOOD_SWAY_AMP * ENTITY_FOOD_SWAY_OMEGA * dt;
+    }
+}
+
+/*
+ * 障礙物閃避（v0.4）：魚接近障礙物時疊加一個「隨距離線性衰減」的
+ * 排斥向量，讓魚自然繞弧而行、不會撞死在原地。
+ * 由 entity_update_ai() 的追逐與游蕩分支尾端呼叫；疊加後夾回
+ * 原速度上限（追逐速度 × speedMul），維持 AI 速度感。
+ * all／count：整個物件陣列（用於掃描障礙物）。
+ */
+static void entity_ai_avoid_obstacles(Entity *e, const Entity *all, size_t count)
+{
+    float avoidX = 0.0f, avoidY = 0.0f;
+
+    for (size_t i = 0; i < count; i++) {
+        const Entity *o = &all[i];
+        if (!o->active || o->type != ENTITY_OBSTACLE) continue;
+
+        /* 障礙物中心 → 魚中心的向量 */
+        float dx = (e->x + e->width  * 0.5f) - (o->x + o->width  * 0.5f);
+        float dy = (e->y + e->height * 0.5f) - (o->y + o->height * 0.5f);
+        float dist = sqrtf(dx * dx + dy * dy);
+
+        /* 觸發距離＝障礙物半對角線＋邊距：更遠則不閃避 */
+        float halfDiag = sqrtf(o->width * o->width + o->height * o->height) * 0.5f;
+        if (dist >= halfDiag + ENTITY_OBSTACLE_AVOID_MARGIN) continue;
+
+        /* 零距離備援：往固定方向推，避免除以零產生 NaN */
+        if (dist < 0.001f) {
+            dx = 1.0f;
+            dy = 0.0f;
+            dist = 1.0f;
+        }
+
+        /* 排斥強度隨距離線性衰減：貼上時最強、觸發邊界處為零 */
+        float strength = 1.0f - (dist - halfDiag) / ENTITY_OBSTACLE_AVOID_MARGIN;
+        if (strength < 0.0f) strength = 0.0f;
+        avoidX += (dx / dist) * strength;
+        avoidY += (dy / dist) * strength;
+    }
+
+    if (avoidX == 0.0f && avoidY == 0.0f) return;   /* 附近無障礙物，不改變速度 */
+
+    /* 疊加排斥向量：以目前速度為尺度（幾乎靜止時退回游蕩速度） */
+    float speed = sqrtf(e->vx * e->vx + e->vy * e->vy);
+    if (speed < 0.001f) speed = ENTITY_FISH_WANDER_SPEED;
+    e->vx += avoidX * speed;
+    e->vy += avoidY * speed;
+
+    /* 夾回原速度上限（追逐速度 × speedMul），避免疊加後超速 */
+    float maxSpeed = ENTITY_FISH_CHASE_SPEED * e->speedMul;
+    float newSpeed = sqrtf(e->vx * e->vx + e->vy * e->vy);
+    if (newSpeed > maxSpeed && newSpeed > 0.001f) {
+        e->vx = e->vx / newSpeed * maxSpeed;
+        e->vy = e->vy / newSpeed * maxSpeed;
     }
 }
 
@@ -184,6 +271,127 @@ void entity_update_ai(Entity *e, const Entity *all, size_t count, float dt)
             e->vx = cosf(angle) * ENTITY_FISH_WANDER_SPEED * e->speedMul;
             e->vy = sinf(angle) * ENTITY_FISH_WANDER_SPEED * 0.5f * e->speedMul;
         }
+    }
+
+    /* v0.4：追逐與游蕩都疊加障礙物閃避向量（繞行而非撞死在原地） */
+    entity_ai_avoid_obstacles(e, all, count);
+}
+
+/* ===== 障礙物系統（v0.4） ===== */
+
+int entity_spawn_obstacles(EntityPool *pool, int level, int screenW, int screenH)
+{
+    entity_seed_random();   /* 播種一次即可（helper 內部只播一次） */
+
+    /* 數量＝基礎＋關卡數，上限 ENTITY_OBSTACLE_COUNT_MAX */
+    int count = ENTITY_OBSTACLE_COUNT_BASE + level;
+    if (count > ENTITY_OBSTACLE_COUNT_MAX) count = ENTITY_OBSTACLE_COUNT_MAX;
+
+    int spawned = 0;
+    for (int n = 0; n < count; n++) {
+        int type = rand() % 3;   /* 0＝岩石、1＝海草、2＝氣泡柱 */
+        float w, h;
+        entity_obstacle_size(type, &w, &h);
+
+        /* 可放置矩形：距視窗邊緣 ≥ SPAWN_MARGIN；
+         * 岩石／氣泡柱頂界 ≥ ENTITY_AI_MIN_DEPTH（保留頂緣餵食區），
+         * 海草錨定海底（y 固定、只有 x 隨機） */
+        float minX = ENTITY_OBSTACLE_SPAWN_MARGIN;
+        float maxX = (float)screenW - w - ENTITY_OBSTACLE_SPAWN_MARGIN;
+        float minY, maxY;
+        if (type == 1) {
+            minY = (float)screenH - h - ENTITY_OBSTACLE_SPAWN_MARGIN;
+            maxY = minY;   /* 海草 y 固定（海底），只有 x 隨機 */
+        } else {
+            minY = ENTITY_AI_MIN_DEPTH;
+            maxY = (float)screenH - h - ENTITY_OBSTACLE_SPAWN_MARGIN;
+        }
+        if (maxX <= minX || maxY < minY) continue;   /* 無空間，跳過此顆 */
+
+        /* 最多重試 30 次找不與既有障礙物／魚重疊的位置（防池擁擠時死迴圈） */
+        bool placed = false;
+        float x = 0.0f, y = 0.0f;
+        for (int attempt = 0; attempt < 30; attempt++) {
+            x = minX + (float)(rand() % 1000) / 1000.0f * (maxX - minX);
+            y = (maxY > minY)
+              ? minY + (float)(rand() % 1000) / 1000.0f * (maxY - minY)
+              : minY;
+
+            placed = true;
+            for (size_t i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+                const Entity *o = &pool->items[i];
+                if (!o->active) continue;
+                if (o->type != ENTITY_OBSTACLE && o->type != ENTITY_FISH) continue;
+                /* 矩形外擴 GAP 後檢查重疊（確保障礙物彼此與魚的最小間距） */
+                if (x < o->x + o->width + ENTITY_OBSTACLE_GAP &&
+                    x + w + ENTITY_OBSTACLE_GAP > o->x &&
+                    y < o->y + o->height + ENTITY_OBSTACLE_GAP &&
+                    y + h + ENTITY_OBSTACLE_GAP > o->y) {
+                    placed = false;
+                    break;
+                }
+            }
+            if (placed) break;
+        }
+        if (!placed) continue;   /* 30 次仍找不到有效位置，跳過此顆 */
+
+        Entity *ob = entity_pool_spawn(pool, ENTITY_OBSTACLE, x, y);
+        if (ob == NULL) break;   /* 池滿，停止生成 */
+        ob->obstacleType = type;
+        entity_obstacle_size(type, &ob->width, &ob->height);   /* 尺寸單一來源 */
+        spawned++;
+    }
+    return spawned;
+}
+
+void entity_obstacle_response(Entity *e, const Entity *all, size_t count)
+{
+    if (!e->active || e->type != ENTITY_FISH) return;   /* 只有魚撞障礙物（食物穿過） */
+
+    for (size_t i = 0; i < count; i++) {
+        const Entity *o = &all[i];
+        if (!o->active || o->type != ENTITY_OBSTACLE) continue;
+
+        /* AABB 重疊檢查（無重疊則跳過） */
+        if (e->x >= o->x + o->width  || e->x + e->width  <= o->x ||
+            e->y >= o->y + o->height || e->y + e->height <= o->y) {
+            continue;
+        }
+
+        /* 沿最小穿透軸推出（保證不穿牆、不卡死）：
+         * 計算四個方向各自的穿透深度，取最小者推出 */
+        float overlapLeft   = (o->x + o->width)  - e->x;   /* 往右推 */
+        float overlapRight  = (e->x + e->width)  - o->x;   /* 往左推 */
+        float overlapTop    = (o->y + o->height) - e->y;   /* 往下推 */
+        float overlapBottom = (e->y + e->height) - o->y;   /* 往上推 */
+
+        float minOverlap = overlapLeft;
+        int axis = 0;   /* 0＝往右推、1＝往左推、2＝往下推、3＝往上推 */
+        if (overlapRight  < minOverlap) { minOverlap = overlapRight;  axis = 1; }
+        if (overlapTop    < minOverlap) { minOverlap = overlapTop;    axis = 2; }
+        if (overlapBottom < minOverlap) { minOverlap = overlapBottom; axis = 3; }
+
+        switch (axis) {
+        case 0: e->x = o->x + o->width;  break;
+        case 1: e->x = o->x - e->width;  break;
+        case 2: e->y = o->y + o->height; break;
+        case 3: e->y = o->y - e->height; break;
+        }
+
+        /* 反彈：僅當速度分量朝障礙物時才反向 ×0.5
+         * （避免魚已背離障礙物時反向造成震盪） */
+        if (axis == 0 || axis == 1) {
+            bool toward = (axis == 0) ? (e->vx > 0.0f) : (e->vx < 0.0f);
+            if (toward) e->vx = -e->vx * ENTITY_OBSTACLE_BOUNCE_FACTOR;
+        } else {
+            bool toward = (axis == 2) ? (e->vy > 0.0f) : (e->vy < 0.0f);
+            if (toward) e->vy = -e->vy * ENTITY_OBSTACLE_BOUNCE_FACTOR;
+        }
+
+        /* 啟動減速（0.8 秒 ×0.4，由 entity_update 套用）；
+         * 撞擊回饋與反彈分開：即使速度未朝障礙物也啟動減速 */
+        e->obstacleSlowTimer = ENTITY_OBSTACLE_SLOW_TIME;
+        break;   /* 每影格只回應重疊的第一顆障礙物，避免多顆碰撞疊加 */
     }
 }
 

@@ -38,13 +38,27 @@
 #define ENTITY_PLAYER_FISH_SPEED  140.0f  /* 玩家魚最大速度（像素/秒） */
 #define ENTITY_PLAYER_ACCEL        6.0f   /* 玩家魚加速平滑係數（越大越跟手） */
 
-/* 物件池容量 */
+/* 障礙物系統（feat/entities v0.4：岩石／海草／氣泡柱。
+ * 參數經組長確認，見 docs/SPRINT_v0.4.md 第五節） */
+#define ENTITY_OBSTACLE_SLOW_FACTOR    0.4f  /* 撞擊後減速倍率（×0.4） */
+#define ENTITY_OBSTACLE_SLOW_TIME      0.8f  /* 減速持續時間（秒） */
+#define ENTITY_OBSTACLE_BOUNCE_FACTOR  0.5f  /* 撞擊反彈速度反向係數（×0.5） */
+#define ENTITY_OBSTACLE_COUNT_BASE     3     /* 每關障礙物基礎數量（+關卡數） */
+#define ENTITY_OBSTACLE_COUNT_MAX      10    /* 障礙物數量上限 */
+#define ENTITY_OBSTACLE_AVOID_MARGIN   24.0f /* AI 閃避觸發的額外邊距（像素） */
+#define ENTITY_OBSTACLE_SPAWN_MARGIN   20.0f /* 障礙物距視窗邊緣的最小距離（像素） */
+#define ENTITY_OBSTACLE_GAP            12.0f /* 生成時障礙物彼此間的最小間距（像素，防視覺重疊） */
+
+/* 物件池容量
+ * v0.4 容量檢查：魚（約 4）＋食物（畫面內數量有限、沉底即回收）
+ * ＋障礙物（≤10）≪ 128，足夠 */
 #define ENTITY_POOL_CAPACITY  128
 
 /* 物件類型 */
 typedef enum {
-    ENTITY_FISH,  /* 魚 */
-    ENTITY_FOOD,  /* 食物 */
+    ENTITY_FISH,      /* 魚 */
+    ENTITY_FOOD,      /* 食物 */
+    ENTITY_OBSTACLE,  /* 障礙物（v0.4：岩石／海草／氣泡柱，子類型見 obstacleType） */
 } EntityType;
 
 /* 通用物件結構 */
@@ -86,6 +100,14 @@ typedef struct Entity {
     float reactTimer;   /* AI 反應遲疑倒數（秒）：鎖定新目標後 ENTITY_FISH_REACT_TIME
                          * 秒內視同沒看見，歸零才全速追逐；失去目標時重置
                          *（僅 ENTITY_FISH 有效，其他類型不使用） */
+    int   obstacleType;     /* 障礙物子類型：0＝岩石、1＝海草、2＝氣泡柱
+                             *（僅 ENTITY_OBSTACLE 有效，預設 0；來源分支：feat/entities，
+                             * 尺寸岩石 60×60／海草 40×100／氣泡柱 30×80，
+                             * 單一來源見 entity.c 的 entity_obstacle_size()） */
+    float obstacleSlowTimer; /* 障礙物撞擊減速剩餘秒數：>0 時魚位移 ×0.4。
+                              * 與毒餌 slowTimer（×0.5、由 game-logic 套用）獨立，
+                              * 避免兩種減速效果重疊時互相干擾；
+                              * 倒數與套用由 entity_update() 負責（玩家與 AI 魚皆適用） */
 } Entity;
 
 /* 初始化物件（設定類型、位置、尺寸、初始速度） */
@@ -106,12 +128,24 @@ void entity_update(Entity *e, float dt);
  *   - 鎖定新目標後先遲疑 ENTITY_FISH_REACT_TIME（0.4 秒）才全速追逐
  *     （v0.3.2：打散魚群反應時間，給玩家反應窗口）
  *   - 半徑內沒有食物 → 隨機游動（random wander），每 2~4 秒換一個方向
+ *   - v0.4：追逐與游蕩時都會「看到」障礙物並疊加閃避向量繞行
+ *     （見 entity_ai_avoid_obstacles()），不會撞死在原地
  * 只修改速度（vx/vy），位置積分仍由 entity_update() 負責。
  *
  * all / count：整個物件陣列（用於搜尋食物）
  * dt：本影格秒數
  */
 void entity_update_ai(Entity *e, const Entity *all, size_t count, float dt);
+
+/*
+ * 障礙物碰撞反應（v0.4；game-logic 每影格於 entity_update() 後呼叫）。
+ *   - 只檢查「魚×障礙物」：食物穿過障礙物（避免死局）
+ *   - 重疊時沿最小穿透軸推出（不穿牆、不卡死）
+ *   - 速度朝障礙物分量反向 × ENTITY_OBSTACLE_BOUNCE_FACTOR（反彈），
+ *     並啟動 obstacleSlowTimer（0.8 秒 ×0.4 減速，由 entity_update 套用）
+ * e：要檢查的魚（玩家與 AI 皆適用）；all／count：整個物件陣列。
+ */
+void entity_obstacle_response(Entity *e, const Entity *all, size_t count);
 
 /*
  * 物件池（object pool）
@@ -141,5 +175,17 @@ Entity *entity_pool_spawn(EntityPool *pool, EntityType type, float x, float y);
  * index 必須是先前 spawn 取得的合法索引。
  */
 void entity_pool_free(EntityPool *pool, int index);
+
+/*
+ * 每關開始時生成障礙物（v0.4；呼叫點：game-logic 於關卡開始時）。
+ *   - 數量＝min(ENTITY_OBSTACLE_COUNT_BASE＋level, ENTITY_OBSTACLE_COUNT_MAX)
+ *   - 子類型隨機（岩石／海草／氣泡柱）；海草錨定海底附近，
+ *     其餘隨機置於水域內（頂界 ≥ ENTITY_AI_MIN_DEPTH，保留頂緣餵食區）
+ *   - 位置彼此間距 ≥ ENTITY_OBSTACLE_GAP、避開池中既有魚，
+ *     距視窗邊緣 ≥ ENTITY_OBSTACLE_SPAWN_MARGIN
+ *   - 障礙物靜止（vx＝vy＝0），不隨時間增生
+ * 回傳實際生成的障礙物數量（池滿或找不到有效位置時可能少於預期）。
+ */
+int entity_spawn_obstacles(EntityPool *pool, int level, int screenW, int screenH);
 
 #endif /* ENTITY_H */
