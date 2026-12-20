@@ -35,6 +35,22 @@ void renderer_draw_entity(const Entity *e);
  */
 Color renderer_get_fish_color(int skinId);
 
+/*
+ * 選魚畫面預覽（feat/art v0.4）：以 (cx, cy) 為中心繪製實際魚貼圖，
+ * 附游動擺動動畫；size＝繪製尺寸（正方形）。
+ * 貼圖缺失時退回與魚色一致的色塊；skinId 超出範圍時視為 0。
+ */
+void renderer_draw_fish_preview(int skinId, float cx, float cy, float size);
+
+/*
+ * 障礙物繪製（feat/art v0.4）：type 0＝岩石、1＝海草、2＝氣泡柱；
+ * (x, y, w, h) 為 bounding box（尺寸依 SPRINT 第五節：岩石 60×60、
+ * 海草 40×100、氣泡柱 30×80）。重用背景層既有 Kenney 素材，
+ * 素材缺失時退回佔位色塊。feat/entities 的 ENTITY_OBSTACLE 合併後
+ * 由 renderer_draw_entity() 呼叫。
+ */
+void renderer_draw_obstacle(int type, float x, float y, float w, float h);
+
 /* 繪製文字（左上角定位） */
 void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int g, int b);
 

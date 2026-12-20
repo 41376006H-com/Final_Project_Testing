@@ -78,7 +78,7 @@
 ### 🎨 feat/art（美術／繪圖）
 
 - **負責人**：
-- **目前狀態**：✅ 已合併 `develop`（貼圖版可執行）
+- **目前狀態**：✅ v0.4 衝刺大致完成（選魚預覽貼圖、Boss 貼圖、玩家標記、字串自動產生；障礙物繪製 API 已就緒、待 feat/entities 合併）
 - **本次新增**：
   - [x] `renderer.c` 繪圖抽象層（封裝 raylib）
   - [x] 佔位色塊：藍＝水、橘＝魚、黃＝食物
@@ -86,6 +86,12 @@
   - [x] `LoadTexture` + `DrawTexturePro` 取代色塊（素材缺失時自動退回色塊）
   - [x] 魚的游動動畫：七色貼圖、依 `vx` 翻轉朝向、繞中心擺動
   - [x] 背景圖層：水漸層、沙底圖塊、岩石、海藻搖曳、上升泡泡
+- **v0.4 衝刺（2026-12，細節見 `docs/SPRINT_v0.4.md`）**：
+  - [x] 選魚預覽貼圖：`draw_select()` 佔位色塊 → 實際魚貼圖＋游動擺動（`renderer_draw_fish_preview()`）
+  - [x] Boss 貼圖：深紅佔位色塊 → `boss_1~4.png`（關卡 5/10/15/20；繪製約 112px＝一般魚兩倍、含擺動與翻轉；`spawn_boss()` 借用 `skinId` 存 Boss 編號，**跨分支接線需知會 entities／game-logic**）
+  - [x] 玩家魚視覺標記：頭頂黃色向下三角形
+  - [ ] 障礙物繪製：`renderer_draw_obstacle()` API 已就緒（岩石 60×60、海草 40×100、氣泡柱 30×80，重用背景 Kenney 素材）；待 feat/entities 的 `ENTITY_OBSTACLE` 合併後接上
+  - [x] 新中文 UI 字串由 codepoint 腳本自動產生（CMake 建置時自動生成 `font_codepoints.h`）
 - **接下來要做**：
   - ~~本機建置驗證~~（已完成：`cmake -B build` ＋ `cmake --build build` 通過）
   - ~~中文字型支援~~（已由 feat/game-logic 引入像素風中文字型解決，見上）

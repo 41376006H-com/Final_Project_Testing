@@ -22,6 +22,7 @@
 #define SEAWEED_COUNT 8
 #define ROCK_COUNT    2
 #define SAND_COUNT    4
+#define BOSS_COUNT    4    /* Boss 貼圖（feat/art v0.4）：關卡 5/10/15/20 → boss_1~4 */
 #define BG_BUBBLES    12   /* 背景上升泡泡數量 */
 #define SAND_TILE     64   /* 沙塊尺寸（正方形） */
 
@@ -34,6 +35,7 @@ static Texture2D texBubble[BUBBLE_COUNT];
 static Texture2D texSeaweed[SEAWEED_COUNT];
 static Texture2D texRock[ROCK_COUNT];
 static Texture2D texSand[SAND_COUNT];
+static Texture2D texBoss[BOSS_COUNT];
 
 static const char *FISH_FILES[FISH_COUNT] = {
     "fish_blue.png", "fish_orange.png", "fish_green.png",
@@ -54,6 +56,11 @@ static const char *ROCK_FILES[ROCK_COUNT] = {
 static const char *SAND_FILES[SAND_COUNT] = {
     "terrain_sand_top_a.png", "terrain_sand_top_b.png",
     "terrain_sand_top_c.png", "terrain_sand_top_d.png",
+};
+/* Boss 貼圖（原創繪製，各 128×128、朝右、透明背景）：
+ * boss_1＝鯊魚(藍青)、boss_2＝鮟鱇(深紫)、boss_3＝鯊魚(灰)、boss_4＝鮟鱇(藍灰) */
+static const char *BOSS_FILES[BOSS_COUNT] = {
+    "boss_1.png", "boss_2.png", "boss_3.png", "boss_4.png",
 };
 
 /* 海藻／岩石的固定裝飾位置（x 座標） */
@@ -156,6 +163,7 @@ void renderer_init(int width, int height, const char *title)
     for (int i = 0; i < SEAWEED_COUNT; i++) load_texture(SEAWEED_FILES[i], &texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    load_texture(ROCK_FILES[i], &texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    load_texture(SAND_FILES[i], &texSand[i]);
+    for (int i = 0; i < BOSS_COUNT; i++)    load_texture(BOSS_FILES[i], &texBoss[i]);
 
     load_ui_font();
 
@@ -241,11 +249,36 @@ void renderer_draw_background(void)
     draw_water_background(GetScreenWidth(), GetScreenHeight(), GetFrameTime());
 }
 
-/* 魚：貼圖 + 依 vx 翻轉 + 游動擺動；Boss 為深紅佔位色塊 */
+/* 魚：貼圖 + 依 vx 翻轉 + 游動擺動；
+ * Boss：專用貼圖 boss_1~4（skinId 存 Boss 編號，由 spawn_boss 設定），
+ *       貼圖缺失時退回深紅佔位色塊 */
 static void draw_fish(const Entity *e)
 {
-    /* Boss：深紅色佔位色塊（等美術團隊貼圖） */
+    /* Boss：專用貼圖（feat/art v0.4）。skinId＝Boss 編號：
+     * 關卡 5→boss_1、10→boss_2、15→boss_3、20→boss_4（由 main.c spawn_boss 設定） */
     if (e->isBoss) {
+        int bidx = e->skinId;
+        if (bidx >= 0 && bidx < BOSS_COUNT && texBoss[bidx].id != 0) {
+            float cx = e->x + e->width / 2.0f;
+            float cy = e->y + e->height / 2.0f;
+            /* 體型 ×2：一般魚繪製 56px → Boss 約 112px（碰撞盒 80×40；
+             * 繪製略大於碰撞盒，與一般魚相同慣例） */
+            float size = 112.0f;
+            /* 游動擺動：Boss 大而笨重，擺動較慢、幅度較小 */
+            float angle = sinf(GetTime() * 3.0f + (float)bidx * 2.3f) * 4.0f * DEG2RAD;
+            Rectangle src = { 0, 0, 128, 128 };
+            /* DrawTexturePro 語義（raylib 5.5 原始碼）：origin 點被放置在 (dst.x, dst.y)，
+             * 且 origin 不隨 dest/source 比例縮放 → dst={cx,cy}＋origin={size/2,size/2}
+             * 才能把貼圖中心置於 (cx,cy)，旋轉軸也落在視覺中心 */
+            Rectangle dst = { cx, cy, size, size };
+            /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號。
+             * 注意：負 dest.width 不會翻轉（raylib 會正規化為正值），只有負 source.width 會 */
+            int dir = (e->facing != 0) ? e->facing : (e->vx < 0 ? -1 : 1);
+            if (dir < 0) src.width = -src.width;  /* 朝左時水平翻轉 */
+            DrawTexturePro(texBoss[bidx], src, dst, (Vector2){ size / 2.0f, size / 2.0f }, angle, WHITE);
+            return;
+        }
+        /* 貼圖缺失退回：深紅佔位色塊 */
         DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height,
                       (Color){ 130, 25, 25, 255 });
         DrawRectangleLines((int)e->x, (int)e->y, (int)e->width, (int)e->height,
@@ -277,13 +310,17 @@ static void draw_fish(const Entity *e)
     float angle = sinf(GetTime() * 5.0f + phase) * 5.0f * DEG2RAD;
 
     Rectangle src = { 0, 0, 64, 64 };
-    Rectangle dst = { cx - size / 2.0f, cy - size / 2.0f, size, size };
-    /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號（行為不變） */
+    /* DrawTexturePro 語義（raylib 5.5 原始碼）：origin 點被放置在 (dst.x, dst.y)，
+     * 且 origin 不隨 dest/source 比例縮放 → dst={cx,cy}＋origin={size/2,size/2}
+     * 把貼圖中心置於 (cx,cy)、旋轉軸落在視覺中心（修正舊寫法左上偏移 32px） */
+    Rectangle dst = { cx, cy, size, size };
+    /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號。
+     * 注意：負 dest.width 不會翻轉（raylib 會正規化為正值），只有負 source.width 會 */
     int dir = (e->facing != 0) ? e->facing : (e->vx < 0 ? -1 : 1);
-    if (dir < 0) dst.width = -dst.width;  /* 朝左時水平翻轉 */
+    if (dir < 0) src.width = -src.width;  /* 朝左時水平翻轉 */
 
-    /* 旋轉原點＝貼圖中心，擺動才不會偏移 */
-    DrawTexturePro(texFish[idx], src, dst, (Vector2){ 32, 32 }, angle, WHITE);
+    /* 旋轉原點＝視覺中心，擺動才不會偏移 */
+    DrawTexturePro(texFish[idx], src, dst, (Vector2){ size / 2.0f, size / 2.0f }, angle, WHITE);
 
     /* 玩家魚標記：頭頂上方的黃色向下三角形 */
     if (e->isPlayer) {
@@ -330,6 +367,87 @@ static void draw_food(const Entity *e)
         DrawCircleV((Vector2){ cx - 1.5f, cy - 1.5f }, 1.5f, (Color){ 200, 150, 90, 255 });
         break;
     }
+    }
+}
+
+/*
+ * 選魚畫面預覽（feat/art v0.4）：繪製實際魚貼圖並附游動擺動動畫。
+ * (cx, cy)＝預覽中心、size＝繪製尺寸（正方形）；擺動相位依 skinId 而異，
+ * 五張預覽卡不同步。貼圖缺失時退回與魚色一致的色塊（同舊佔位行為）。
+ * skinId 超出範圍時視為 0。
+ */
+void renderer_draw_fish_preview(int skinId, float cx, float cy, float size)
+{
+    if (skinId < 0 || skinId >= FISH_COUNT) skinId = 0;
+
+    if (texFish[skinId].id == 0) {  /* 素材不足：退回色塊（魚色） */
+        Color c = renderer_get_fish_color(skinId);
+        DrawRectangle((int)(cx - size / 2.0f), (int)(cy - size / 2.0f),
+                      (int)size, (int)size, c);
+        return;
+    }
+
+    /* 游動擺動：繞中心輕微旋轉，相位每隻魚不同 */
+    float angle = sinf(GetTime() * 4.0f + (float)skinId * 1.3f) * 6.0f * DEG2RAD;
+    Rectangle src = { 0, 0, 64, 64 };
+    /* DrawTexturePro 語義（raylib 5.5 原始碼）：origin 點被放置在 (dst.x, dst.y)，
+     * 且 origin 不隨 dest/source 比例縮放 → dst={cx,cy}＋origin={size/2,size/2}
+     * 把貼圖中心置於 (cx,cy)、旋轉軸落在視覺中心（修正舊寫法左上偏移） */
+    Rectangle dst = { cx, cy, size, size };
+    DrawTexturePro(texFish[skinId], src, dst, (Vector2){ size / 2.0f, size / 2.0f }, angle, WHITE);
+}
+
+/*
+ * 障礙物繪製（feat/art v0.4）：type 0＝岩石、1＝海草、2＝氣泡柱；
+ * (x, y, w, h) 為障礙物 bounding box，尺寸依 SPRINT 第五節表格：
+ * 岩石 60×60、海草 40×100、氣泡柱 30×80。
+ * 重用背景層既有 Kenney 素材；貼圖選擇以位置雜湊（同一障礙物外觀固定）。
+ * 注意：ENTITY_OBSTACLE 型別由 feat/entities 提供；該分支合併後由
+ * renderer_draw_entity() 接 ENTITY_OBSTACLE 呼叫本函式（見 docs/SPRINT_v0.4.md）。
+ * 素材缺失時退回佔位色塊（灰＝岩石、綠＝海草、淡藍＝氣泡柱）。
+ */
+void renderer_draw_obstacle(int type, float x, float y, float w, float h)
+{
+    Rectangle src = { 0, 0, 64, 64 };
+    int pick = (int)(x * 7.0f + y * 13.0f);  /* 位置雜湊：外觀固定不閃爍 */
+
+    switch (type) {
+    case 0: { /* 岩石：直接繪製於 bounding box */
+        int i = (pick % ROCK_COUNT + ROCK_COUNT) % ROCK_COUNT;
+        if (texRock[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 120, 120, 125, 255 });
+            return;
+        }
+        Rectangle dst = { x, y, w, h };
+        DrawTexturePro(texRock[i], src, dst, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        break;
+    }
+    case 1: { /* 海草：以底部為軸心搖曳 */
+        int i = (pick % SEAWEED_COUNT + SEAWEED_COUNT) % SEAWEED_COUNT;
+        if (texSeaweed[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 60, 150, 80, 255 });
+            return;
+        }
+        /* 以底部中心為軸搖曳：origin 被放置在 (dst.x, dst.y) 且不隨比例縮放 →
+         * dst={x+w/2, y+h}（底部中心）、origin={w/2, h}（視覺底部中心） */
+        float angle = sinf(GetTime() * 1.5f + x * 0.02f) * 5.0f * DEG2RAD;
+        Rectangle dst = { x + w / 2.0f, y + h, w, h };
+        DrawTexturePro(texSeaweed[i], src, dst, (Vector2){ w / 2.0f, h }, angle, WHITE);
+        break;
+    }
+    case 2: { /* 氣泡柱：上下兩段泡泡貼圖堆疊 */
+        int i = (pick % BUBBLE_COUNT + BUBBLE_COUNT) % BUBBLE_COUNT;
+        if (texBubble[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 160, 210, 240, 180 });
+            return;
+        }
+        Rectangle dstBot = { x, y + h / 2.0f, w, h / 2.0f };
+        Rectangle dstTop = { x, y, w, h / 2.0f };
+        DrawTexturePro(texBubble[i], src, dstBot, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        DrawTexturePro(texBubble[i], src, dstTop, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        break;
+    }
+    default: break;  /* 未知型別：不繪製 */
     }
 }
 
@@ -510,6 +628,7 @@ void renderer_close(void)
     for (int i = 0; i < SEAWEED_COUNT; i++) if (texSeaweed[i].id) UnloadTexture(texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    if (texRock[i].id)    UnloadTexture(texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    if (texSand[i].id)    UnloadTexture(texSand[i]);
+    for (int i = 0; i < BOSS_COUNT; i++)    if (texBoss[i].id)    UnloadTexture(texBoss[i]);
 
     if (uiFontReady) UnloadFont(uiFont);
 

@@ -93,6 +93,10 @@ static void spawn_boss(EntityPool *pool, int level)
     if (b == NULL) return;
 
     b->isBoss = true;
+    /* Boss 貼圖編號（feat/art v0.4）：關卡 5→boss_1、10→boss_2、15→boss_3、20→boss_4。
+     * 借用 skinId 欄位存編號（renderer 的 isBoss 分支優先處理，不與魚外觀衝突）；
+     * 需知會 entities／game-logic 負責人 */
+    b->skinId = level / 5 - 1;
     b->width  = 40.0f * sizeMul;   /* 一般魚 40×20，v0.3 一律 ×2（80×40） */
     b->height = 20.0f * sizeMul;
     b->speedMul = game_boss_speed_mul(level);   /* 0.7：比對手慢 */
@@ -264,7 +268,7 @@ static void draw_select(const Game *g)
     renderer_draw_background();
     renderer_draw_text_centered("選擇你的魚", 120, 32, 255, 255, 255);
 
-    /* 五張預覽卡（佔位色塊，等美術團隊貼圖後替換） */
+    /* 五張預覽卡（實際魚貼圖＋游動擺動，feat/art v0.4） */
     int cardW = 100, cardH = 120, gap = 30;
     int totalW = GAME_FISH_COUNT * cardW + (GAME_FISH_COUNT - 1) * gap;
     int startX = (SCREEN_WIDTH - totalW) / 2;
@@ -280,9 +284,9 @@ static void draw_select(const Game *g)
         DrawRectangleLinesEx((Rectangle){ (float)cx, (float)y, (float)cardW, (float)cardH },
                              sel ? 3 : 1, sel ? YELLOW : GRAY);
 
-        /* 魚預覽色塊（與 renderer 的魚色一致） */
-        Color fishColor = renderer_get_fish_color(i);
-        DrawRectangle(cx + 20, y + 30, 60, 30, fishColor);
+        /* 魚預覽：實際貼圖＋游動擺動動畫（feat/art v0.4 API；
+         * 貼圖缺失時 renderer 內部退回色塊，行為同舊佔位） */
+        renderer_draw_fish_preview(i, (float)(cx + cardW / 2), (float)(y + 50), 64.0f);
 
         /* 名稱與編號 */
         renderer_draw_text_centered(FISH_NAMES[i], y + cardH - 30, 16,

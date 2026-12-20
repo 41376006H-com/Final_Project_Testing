@@ -5,11 +5,11 @@
 
 ## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [ ] **選魚預覽貼圖**：`draw_select()` 佔位色塊換成實際魚貼圖（`assets/sprites/fish_*.png`），保留選取框與名稱；預覽魚加游動擺動動畫
-- [ ] **Boss 貼圖**：移除深紅佔位色塊，改用 **`assets/sprites/boss_1.png`～`boss_4.png`**（✅ 已產出：各 128×128、朝右、透明背景，原創繪製，供 Boss 關卡 5/10/15/20）。Boss 體型 ×2 繪製要正確
-- [ ] **玩家魚視覺標記**：玩家魚頭頂加**小箭頭標記**（已定案）
-- [ ] **障礙物繪製**：岩石／海草／氣泡柱——**重用 `assets/sprites/` 既有 Kenney 素材**（`background_rock_a/b.png`、`background_seaweed_*.png`、`bubble_*.png`），尺寸依 SPRINT 第五節表格
-- [ ] 新中文 UI 字串由 codepoint 自動產生腳本保證，**不需手動補表**
+- [x] **選魚預覽貼圖**：`draw_select()` 佔位色塊換成實際魚貼圖（`assets/sprites/fish_*.png`），保留選取框與名稱；預覽魚加游動擺動動畫（✅ 完成：新增 `renderer_draw_fish_preview()`，五張預覽卡各自相位擺動；貼圖缺失退回色塊）
+- [x] **Boss 貼圖**：移除深紅佔位色塊，改用 **`assets/sprites/boss_1.png`～`boss_4.png`**（✅ 已產出：各 128×128、朝右、透明背景，原創繪製，供 Boss 關卡 5/10/15/20）。Boss 體型 ×2 繪製要正確（✅ 完成：繪製約 112px＝一般魚兩倍，含擺動與朝向翻轉；`spawn_boss()` 以 `skinId` 存 Boss 編號——**跨分支接線，需知會 entities／game-logic 負責人**；貼圖缺失退回深紅色塊）
+- [x] **玩家魚視覺標記**：玩家魚頭頂加**小箭頭標記**（已定案；✅ 完成：黃色向下三角形）
+- [ ] **障礙物繪製**：岩石／海草／氣泡柱——**重用 `assets/sprites/` 既有 Kenney 素材**（`background_rock_a/b.png`、`background_seaweed_*.png`、`bubble_*.png`），尺寸依 SPRINT 第五節表格（⏳ 繪製 API `renderer_draw_obstacle()` 已就緒：岩石 60×60、海草 40×100 搖曳、氣泡柱 30×80，位置雜湊固定貼圖、缺圖退回色塊；**尚無呼叫端**——等待 feat/entities 的 `ENTITY_OBSTACLE` 型別合併後由 `renderer_draw_entity()` 接上）
+- [x] 新中文 UI 字串由 codepoint 自動產生腳本保證，**不需手動補表**（✅ 完成：CMake `gen_font_codepoints` 目標於建置時自動產生 `include/font_codepoints.h`）
 
 **Acceptance**：獨立編譯通過；選魚畫面與 Boss 為貼圖、玩家魚一眼可辨、障礙物有繪製。
 ⚠️ 障礙物型別依賴 feat/entities（合併順序 entities → art）；等待期間可先用佔位色塊。
