@@ -57,6 +57,10 @@ void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int
 /* 繪製置中文字（水平居中於螢幕，垂直以 y 為頂） */
 void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b);
 
+/* 繪製置中文字（水平居中於指定的 centerX，垂直以 y 為頂）
+ * feat/art 延伸更新：供選魚畫面在每張卡片下方顯示魚名 */
+void renderer_draw_text_centered_at(const char *text, int centerX, int y, int fontSize, int r, int g, int b);
+
 /* ===== 飄字系統（feat/art v0.3）===== */
 /* 在指定位置產生上浮淡出的文字，供計分回饋（+10、×N 等）使用 */
 void renderer_spawn_float_text(const char *text, float x, float y, Color color, int fontSize);

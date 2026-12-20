@@ -30,9 +30,9 @@
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
 
-/* 選魚畫面：五種魚的名稱（佔位用，美術團隊可替換） */
+/* 選魚畫面：五種魚的名稱（使用者於 2026-12 確認，feat/art 延伸更新） */
 static const char *FISH_NAMES[GAME_FISH_COUNT] = {
-    "藍寶", "橘焰", "翠玉", "粉櫻", "紅龍",
+    "藍波波", "圓橘", "翠玉", "粉圓", "紅龍",
 };
 
 /* ===== v0.3 玩法參數（組長確認值，2026-12） ===== */
@@ -268,7 +268,7 @@ static void draw_select(const Game *g)
     renderer_draw_background();
     renderer_draw_text_centered("選擇你的魚", 120, 32, 255, 255, 255);
 
-    /* 五張預覽卡（實際魚貼圖＋游動擺動，feat/art v0.4） */
+    /* 五張預覽卡（程序化卡通魚＋游動擺動，feat/art 延伸更新） */
     int cardW = 100, cardH = 120, gap = 30;
     int totalW = GAME_FISH_COUNT * cardW + (GAME_FISH_COUNT - 1) * gap;
     int startX = (SCREEN_WIDTH - totalW) / 2;
@@ -284,13 +284,15 @@ static void draw_select(const Game *g)
         DrawRectangleLinesEx((Rectangle){ (float)cx, (float)y, (float)cardW, (float)cardH },
                              sel ? 3 : 1, sel ? YELLOW : GRAY);
 
-        /* 魚預覽：實際貼圖＋游動擺動動畫（feat/art v0.4 API；
-         * 貼圖缺失時 renderer 內部退回色塊，行為同舊佔位） */
+        /* 魚預覽：與遊戲內相同的程序化卡通魚＋游動擺動動畫
+         * （feat/art 延伸更新 API） */
         renderer_draw_fish_preview(i, (float)(cx + cardW / 2), (float)(y + 50), 64.0f);
 
-        /* 名稱與編號 */
-        renderer_draw_text_centered(FISH_NAMES[i], y + cardH - 30, 16,
-                                    sel ? 255 : 255, sel ? 215 : 255, sel ? 0 : 255);
+        /* 名稱：繪製在每張卡片正下方、以卡片中心水平置中
+         * （feat/art 延伸更新：原本用全螢幕置中的 API，五個名稱全部
+         *   重疊在畫面中央；改用 centered_at 以卡片中心為基準） */
+        renderer_draw_text_centered_at(FISH_NAMES[i], cx + cardW / 2, y + cardH + 10, 16,
+                                       255, sel ? 215 : 255, sel ? 0 : 255);
     }
 
     renderer_draw_text_centered("← → 選擇　ENTER 開始", 420, 20, 220, 220, 220);

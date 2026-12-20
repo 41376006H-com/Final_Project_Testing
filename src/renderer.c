@@ -134,7 +134,8 @@ static int fish_skin_index(const Entity *e)
 }
 
 /* ===== 可愛卡通魚外觀（feat/art 延伸更新：程序化繪製，取代 Kenney 魚貼圖） =====
- * 每種魚皮含四種顏色：body（身）／belly（肚皮）／fin（鰭・尾）／accent（斑點）。
+ * 每種魚皮含四種顏色：body（身）／belly（肚皮）／fin（鰭・尾）／accent（條紋／斑點）。
+ * 一皮＝一種魚（draw_cute_fish 依索引變化體型與花紋，見該函式）：
  * 前 5 種對應可選魚（與 GAME_FISH_COUNT、FISH_NAMES 一致），
  * 後 2 種為野生魚限定加色（亮黃、薰衣草紫），增加水下魚群視覺變化。 */
 #define FISH_COLOR_COUNT 5   /* 可選魚數量（應與 GAME_FISH_COUNT 一致） */
@@ -148,13 +149,13 @@ typedef struct {
 /* 注意：Color 初始值必須寫滿四個值（含 alpha=255）；
  * 只寫三個會使 a 被零初始化為 0 → 全透明、圖形完全invisible */
 static const FishSkin FISH_SKINS[FISH_SKIN_COUNT] = {
-    { {  92, 152, 236, 255 }, { 180, 212, 250, 255 }, {  60, 112, 198, 255 }, { 255, 255, 255, 255 }, false }, /* 0 藍寶 */
-    { { 245, 150,  60, 255 }, { 252, 205, 140, 255 }, { 210, 110,  35, 255 }, { 255, 255, 255, 255 }, false }, /* 1 橘焰 */
-    { {  90, 196, 120, 255 }, { 185, 232, 190, 255 }, {  58, 150,  88, 255 }, { 255, 255, 255, 255 }, true  }, /* 2 翠玉（白斑點） */
-    { { 243, 140, 185, 255 }, { 252, 200, 222, 255 }, { 214,  95, 145, 255 }, { 255, 255, 255, 255 }, false }, /* 3 粉櫻 */
-    { { 228,  84,  84, 255 }, { 248, 170, 160, 255 }, { 185,  55,  60, 255 }, { 255, 255, 255, 255 }, false }, /* 4 紅龍 */
-    { { 250, 205,  95, 255 }, { 253, 232, 160, 255 }, { 222, 165,  50, 255 }, { 255, 255, 255, 255 }, true  }, /* 5 亮黃（野生限定） */
-    { { 175, 140, 235, 255 }, { 215, 198, 250, 255 }, { 135, 100, 200, 255 }, { 255, 255, 255, 255 }, false }, /* 6 薰衣草（野生限定） */
+    { {  92, 152, 236, 255 }, { 180, 212, 250, 255 }, {  60, 112, 198, 255 }, { 255, 255, 255, 255 }, false }, /* 0 藍波波（標準圓身） */
+    { { 245, 150,  60, 255 }, { 252, 205, 140, 255 }, { 210, 110,  35, 255 }, { 255, 255, 255, 255 }, false }, /* 1 圓橘（天使魚） */
+    { {  90, 196, 120, 255 }, { 185, 232, 190, 255 }, {  58, 150,  88, 255 }, { 255, 255, 255, 255 }, false }, /* 2 翠玉（小丑魚直紋） */
+    { { 243, 140, 185, 255 }, { 252, 200, 222, 255 }, { 214,  95, 145, 255 }, { 255, 255, 255, 255 }, false }, /* 3 粉圓（圓盤魚） */
+    { { 228,  84,  84, 255 }, { 248, 170, 160, 255 }, { 185,  55,  60, 255 }, { 255, 255, 255, 255 }, false }, /* 4 紅龍（獅子魚） */
+    { { 250, 205,  95, 255 }, { 253, 232, 160, 255 }, { 222, 165,  50, 255 }, { 255, 255, 255, 255 }, true  }, /* 5 亮黃（刺Tail魚，野生限定） */
+    { { 175, 140, 235, 255 }, { 215, 198, 250, 255 }, { 135, 100, 200, 255 }, { 255, 255, 255, 255 }, false }, /* 6 薰衣草（孔雀魚，野生限定） */
 };
 
 Color renderer_get_fish_color(int skinId)
@@ -296,35 +297,113 @@ static void draw_ellipse_rot(float cx, float cy, float rx, float ry,
     }
 }
 
+/* 顏色線性混合：t=0 全 a、t=1 全 b（raylib 無 Blend()，自實作；
+ * 用於花紋：如獅子魚深色橫帶＝body 混黑） */
+static Color mix_color(Color a, Color b, float t)
+{
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    Color r;
+    r.r = (unsigned char)(a.r + (b.r - a.r) * t + 0.5f);
+    r.g = (unsigned char)(a.g + (b.g - a.g) * t + 0.5f);
+    r.b = (unsigned char)(a.b + (b.b - a.b) * t + 0.5f);
+    r.a = 255;
+    return r;
+}
+
 /* 繪製一隻卡通魚：(cx, cy)＝身體中心、dir＝朝向（1 右／-1 左）、skin＝FISH_SKINS 索引。
  * 朝左的實作＝把朝右的幾何水平鏡射：偏移 dx×(-1)、旋轉角×(-1)
- * （因 M·R(θ)＝R(-θ)·M，M 為水平鏡射矩陣） */
+ * （因 M·R(θ)＝R(-θ)·M，M 為水平鏡射矩陣）。
+ * 一皮＝一種魚（同一卡通風格、不同魚種體型與花紋）：
+ * 0 藍波波＝標準圓身、1 圓橘＝天使魚（高身＋燕尾）、2 翠玉＝小丑魚（白直紋）、
+ * 3 粉圓＝圓盤魚（高圓身＋大扇尾）、4 紅龍＝獅子魚（長身＋橫帶＋背棘＋底鬚）、
+ * 5 亮黃＝刺Tail魚（圓身＋扇尾）、6 薰衣草＝孔雀魚（小身＋大扇尾＋彩斑）。 */
 static void draw_cute_fish(float cx, float cy, float size,
                            float angle, int dir, float phase, int skin)
 {
     const FishSkin *s = &FISH_SKINS[skin % FISH_SKIN_COUNT];
+    int idx = skin % FISH_SKIN_COUNT;
+
+    /* 魚種體型：一般魚皆為扁長型（rx > ry）；圓盤魚例外（高圓身） */
     float rx = size * 0.38f;   /* 身體水平半徑 */
     float ry = size * 0.27f;   /* 身體垂直半徑 */
+    switch (idx) {
+    case 1:  rx = size * 0.33f; ry = size * 0.31f; break;  /* 天使魚：高身 */
+    case 2:  rx = size * 0.41f; ry = size * 0.24f; break;  /* 小丑魚：扁長身 */
+    case 3:  rx = size * 0.33f; ry = size * 0.33f; break;  /* 圓盤魚：高圓身 */
+    case 4:  rx = size * 0.43f; ry = size * 0.23f; break;  /* 獅子魚：長形身 */
+    case 5:  rx = size * 0.37f; ry = size * 0.30f; break;  /* 刺Tail魚：圓身 */
+    case 6:  rx = size * 0.31f; ry = size * 0.24f; break;  /* 孔雀魚：小身 */
+    default: break;
+    }
+
     float t  = (float)GetTime();
     float m  = (dir < 0) ? -1.0f : 1.0f;  /* 水平鏡射係數 */
 
     /* 身體局部偏移 → 螢幕座標（繞中心旋轉；朝左時一併鏡射） */
 #define FP(dx, dy) rot_point(cx, cy, angle * m, (dx) * m, (dy))
 
-    /* 尾：自尾柄向後展開的三角，繞尾柄擺動（搖尾巴） */
+    /* 尾：自尾柄向後展開的三角，繞尾柄擺動（搖尾巴）。
+     * 長度／展開以「身體自身的 rx、ry」為基準（尾長約 0.8～1.15 倍體長半徑、
+     * 展開約 0.68～0.95 倍身體半徑），確保尾巴與身體比例協調、不致過大。
+     * 圓盤魚／孔雀魚＝扇尾（稍大）；天使魚＝燕尾（中央分岔） */
     float wag = sinf(t * 7.0f + phase) * 0.25f;
+    float tailLen, tailSpread;
+    switch (idx) {
+    case 1:  tailLen = rx * 1.15f; tailSpread = ry * 0.75f; break;  /* 天使魚：燕尾 */
+    case 2:  tailLen = rx * 0.80f; tailSpread = ry * 0.68f; break;  /* 小丑魚：扁身小尾 */
+    case 3:  tailLen = rx * 1.15f; tailSpread = ry * 0.95f; break;  /* 圓盤魚：扇尾 */
+    case 4:  tailLen = rx * 0.80f; tailSpread = ry * 0.70f; break;  /* 獅子魚 */
+    case 6:  tailLen = rx * 1.10f; tailSpread = ry * 0.95f; break;  /* 孔雀魚：扇尾 */
+    default: tailLen = rx * 0.90f; tailSpread = ry * 0.75f; break;  /* 標準圓身／刺Tail魚 */
+    }
     Vector2 tailBase = FP(-rx * 0.62f, 0.0f);
-    Vector2 tailTop  = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
-                                 -rx * 0.75f * m, -ry * 0.95f);
-    Vector2 tailBot  = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
-                                 -rx * 0.75f * m,  ry * 0.95f);
-    draw_tri_fixed(tailBase, tailTop, tailBot, s->fin);
+    if (idx == 1) {
+        /* 天使魚燕尾：兩片三角形，尾緣中央向內凹 */
+        Vector2 mid = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * 0.45f * m, 0.0f);
+        Vector2 top = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * m, -tailSpread * 1.15f);
+        Vector2 bot = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * m,  tailSpread * 1.15f);
+        draw_tri_fixed(tailBase, top, mid, s->fin);
+        draw_tri_fixed(tailBase, mid, bot, s->fin);
+    } else {
+        Vector2 tailTop = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                    -tailLen * m, -tailSpread);
+        Vector2 tailBot = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                    -tailLen * m,  tailSpread);
+        draw_tri_fixed(tailBase, tailTop, tailBot, s->fin);
+    }
 
-    /* 背鰭：頭頂后方的小三角（先畫，被身體蓋住根部） */
-    draw_tri_fixed(FP(rx * 0.08f, -ry * 0.80f),
-                   FP(-rx * 0.32f, -ry * 1.45f),
-                   FP(-rx * 0.38f, -ry * 0.70f),
-                   s->fin);
+    /* 背鰭：頭頂後方小三角（先畫，被身體蓋住根部）。
+     * 天使魚＝中高背鰭；圓盤魚＝矮寬背鰭；刺Tail魚＝高背鰭；獅子魚＝背棘 */
+    if (idx == 1) {
+        draw_tri_fixed(FP(rx * 0.15f, -ry * 0.75f),
+                       FP(-rx * 0.40f, -ry * 0.75f),
+                       FP(-rx * 0.12f, -ry * 1.50f), s->fin);
+    } else if (idx == 3) {
+        draw_tri_fixed(FP(rx * 0.20f, -ry * 0.85f),
+                       FP(-rx * 0.45f, -ry * 0.85f),
+                       FP(-rx * 0.10f, -ry * 1.35f), s->fin);
+    } else if (idx == 5) {
+        draw_tri_fixed(FP(rx * 0.15f, -ry * 0.80f),
+                       FP(-rx * 0.40f, -ry * 0.80f),
+                       FP(-rx * 0.05f, -ry * 1.90f), s->fin);
+    } else if (idx == 4) {
+        /* 獅子魚：三根背棘（細長三角） */
+        for (int i = 0; i < 3; i++) {
+            float bx = rx * (0.15f - 0.22f * i);
+            draw_tri_fixed(FP(bx, -ry * 0.75f),
+                           FP(bx - rx * 0.16f, -ry * 0.75f),
+                           FP(bx - rx * 0.06f, -ry * 1.75f), s->fin);
+        }
+    } else {
+        draw_tri_fixed(FP(rx * 0.08f, -ry * 0.80f),
+                       FP(-rx * 0.32f, -ry * 1.45f),
+                       FP(-rx * 0.38f, -ry * 0.70f),
+                       s->fin);
+    }
 
     /* 身體：圓潤橢圓 */
     draw_ellipse_rot(cx, cy, rx, ry, angle * m, s->body);
@@ -334,18 +413,61 @@ static void draw_cute_fish(float cx, float cy, float size,
     draw_ellipse_rot(bellyC.x, bellyC.y, rx * 0.72f, ry * 0.60f,
                      angle * m, s->belly);
 
-    /* 斑點（僅 spots 魚皮）：背部三顆小圓 */
-    if (s->spots) {
+    /* 花紋（依魚種；同一卡通風格下的魚種辨識特徵） */
+    if (idx == 2) {
+        /* 小丑魚：三道白色直紋（小丑魚特徵） */
+        for (int i = -1; i <= 1; i++) {
+            Vector2 sp = FP(rx * 0.38f * i, 0.0f);
+            draw_ellipse_rot(sp.x, sp.y, size * 0.050f, ry * 0.85f,
+                             angle * m, WHITE);
+        }
+    } else if (idx == 4) {
+        /* 獅子魚：深色橫帶紋（三條） */
+        for (int i = 0; i < 3; i++) {
+            Vector2 sp = FP(rx * (-0.30f + 0.30f * i), 0.0f);
+            draw_ellipse_rot(sp.x, sp.y, size * 0.040f, ry * 0.80f,
+                             angle * m, mix_color(s->body, BLACK, 0.30f));
+        }
+    } else if (idx == 6) {
+        /* 孔雀魚：身側彩色斑點（三色交替） */
+        Color spots[3] = { s->accent, s->belly, s->fin };
+        for (int i = 0; i < 3; i++) {
+            DrawCircleV(FP(rx * (-0.30f + 0.32f * i),
+                           ry * (-0.20f + 0.30f * (i % 2))),
+                        size * 0.050f, spots[i]);
+        }
+    } else if (idx == 0) {
+        /* 藍波波：背部兩顆圓斑（標準圓身魚的簡單花紋） */
+        DrawCircleV(FP(-rx * 0.15f, -ry * 0.35f), size * 0.045f,
+                    mix_color(s->body, WHITE, 0.55f));
+        DrawCircleV(FP(-rx * 0.42f, -ry * 0.05f), size * 0.040f,
+                    mix_color(s->body, WHITE, 0.55f));
+    } else if (s->spots) {
+        /* 刺Tail魚（idx 5）：背部三顆小圓斑 */
         DrawCircleV(FP(-rx * 0.22f, -ry * 0.38f), size * 0.045f, s->accent);
         DrawCircleV(FP(-rx * 0.02f, -ry * 0.52f), size * 0.038f, s->accent);
         DrawCircleV(FP(-rx * 0.40f, -ry * 0.08f), size * 0.040f, s->accent);
     }
 
-    /* 胸鰭：身體側下方小橢圓，輕輕拍動（角度擺動） */
-    float finFlap = sinf(t * 7.0f + phase + 1.0f) * 0.35f;
-    Vector2 finC = FP(rx * 0.02f, ry * 0.34f);
-    draw_ellipse_rot(finC.x, finC.y, size * 0.105f, size * 0.065f,
-                     (angle + 0.6f + finFlap) * m, s->fin);
+    /* 胸鰭：身體側下方小橢圓，輕輕拍動（角度擺動）。
+     * 孔雀魚＝較大胸鰭；獅子魚無側邊胸鰭（保持流線造型） */
+    if (idx != 4) {
+        float finFlap = sinf(t * 7.0f + phase + 1.0f) * 0.35f;
+        float pecRx = size * 0.105f, pecRy = size * 0.065f;
+        if (idx == 6) { pecRx *= 1.4f; pecRy *= 1.2f; }   /* 孔雀魚 */
+        Vector2 finC = FP(rx * 0.02f, ry * 0.34f);
+        draw_ellipse_rot(finC.x, finC.y, pecRx, pecRy,
+                         (angle + 0.6f + finFlap) * m, s->fin);
+    }
+
+    /* 底鬚（獅子魚特有）：下巴垂下兩條細線 */
+    if (idx == 4) {
+        for (int i = -1; i <= 1; i += 2) {
+            DrawLineEx(FP(rx * 0.55f, ry * 0.45f),
+                       FP(rx * (0.55f + i * 0.10f), ry * 1.15f),
+                       size * 0.025f, s->fin);
+        }
+    }
 
     /* 大眼睛：眼白＋瞳孔＋高光（卡通風關鍵） */
     Vector2 eyeC  = FP(rx * 0.52f, -ry * 0.28f);
@@ -563,9 +685,8 @@ void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int
     }
 }
 
-void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b)
+void renderer_draw_text_centered_at(const char *text, int centerX, int y, int fontSize, int r, int g, int b)
 {
-    Color color = (Color){ r, g, b, 255 };
     int textWidth;
 
     if (uiFontReady) {
@@ -575,8 +696,13 @@ void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, i
         textWidth = MeasureText(text, fontSize);
     }
 
-    int x = (GetScreenWidth() - textWidth) / 2;
+    int x = centerX - textWidth / 2;
     renderer_draw_text(text, x, y, fontSize, r, g, b);
+}
+
+void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b)
+{
+    renderer_draw_text_centered_at(text, GetScreenWidth() / 2, y, fontSize, r, g, b);
 }
 
 /* ===== 飄字系統（feat/art v0.3）===== */
