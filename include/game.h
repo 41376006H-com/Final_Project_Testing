@@ -19,7 +19,7 @@
 
 /* ===== 常數 ===== */
 #define GAME_MAX_LEVEL     20     /* 關卡總數 */
-#define GAME_FISH_COUNT    5      /* 可選魚數量（對應五種貼圖） */
+#define GAME_FISH_COUNT    5      /* 可選魚數量（對應五種魚皮外觀） */
 #define GAME_DURATION      60.0f  /* 每關時間（秒） */
 #define SCORE_PER_FOOD     10     /* 每顆食物基礎分數（× Combo 倍數） */
 

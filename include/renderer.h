@@ -25,20 +25,20 @@ void renderer_end(void);
 /* 繪製背景（水漸層、沙底、海藻、岩石、泡泡） */
 void renderer_draw_background(void);
 
-/* 繪製物件（Kenney Fish Pack 貼圖，素材缺失時退回色塊） */
+/* 繪製物件（小魚＝程序化卡通魚；Boss／背景＝Kenney 貼圖，素材缺失時退回色塊） */
 void renderer_draw_entity(const Entity *e);
 
 /*
- * 取得第 skinId 種魚的外觀顏色（0~4 對應五種 selectable 魚）。
- * 供選魚畫面預覽色塊使用，確保預覽色與實際魚色一致。
+ * 取得第 skinId 種魚的身體主色（0~4 對應五種 selectable 魚）。
+ * 供需要魚色的 UI 使用，確保預覽色與實際魚色一致。
  * skinId 超出範圍時退回第 0 種。
  */
 Color renderer_get_fish_color(int skinId);
 
 /*
- * 選魚畫面預覽（feat/art v0.4）：以 (cx, cy) 為中心繪製實際魚貼圖，
- * 附游動擺動動畫；size＝繪製尺寸（正方形）。
- * 貼圖缺失時退回與魚色一致的色塊；skinId 超出範圍時視為 0。
+ * 選魚畫面預覽（feat/art 延伸更新）：以 (cx, cy) 為中心繪製與遊戲內相同的
+ * 卡通小魚（程序化繪製），附游動擺動動畫；size＝繪製全長（像素）。
+ * skinId 超出範圍時視為 0。
  */
 void renderer_draw_fish_preview(int skinId, float cx, float cy, float size);
 
