@@ -5,12 +5,13 @@
 
 ## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [ ] **音效池化**：同一音效短間隔重複觸發不中斷前一次播放（Combo 連吃情境）；實作方式（多通道或節流）由本分支決定
-- [ ] **BGM 狀態音量**：PLAYING 正常、暫停／選單降低、GAME_OVER **淡出 0.5s 後停止（已定案）**；API 供 game-logic 呼叫
-- [ ] **API 文件**：新 API 寫入下方接線指南，供 game-logic 使用
+- [x] **音效池化**：同一音效短間隔重複觸發不中斷前一次播放（Combo 連吃情境）；實作方式（多通道或節流）由本分支決定 → **採用節流**：同一音效 0.15s 內重複觸發直接跳過（`AUDIO_THROTTLE_SEC`，見 `docs/SPRINT_v0.4.md` 第五節）
+- [x] **BGM 狀態音量**：PLAYING 正常、暫停／選單降低、GAME_OVER **淡出 0.5s 後停止（已定案）**；API 供 game-logic 呼叫 → `audio_set_bgm_state()`（見下方接線指南）
+- [x] **API 文件**：新 API 寫入下方接線指南，供 game-logic 使用
 
 **Acceptance**：獨立編譯通過；Combo 連吃音效不互相中斷；BGM 音量隨狀態變化。
 ⚠️ 參數以 `docs/SPRINT_v0.4.md` 第五節為準（✅ 已確認）。
+⚠️ BGM 狀態音量與池化節流的**呼叫點／生效點**：節流在 `audio_play*()` 內部自動生效（game-logic 無需處理）；BGM 狀態需 game-logic 在狀態切換時呼叫 `audio_set_bgm_state()`（合併順序：audio 先於 game-logic）。
 
 ## 🔌 v0.4 API 接線指南（供 feat/game-logic）
 
@@ -29,6 +30,24 @@
 - `audio_play()` 每次播放前會把音高重設為 1.0，Combo 升調不會殘留到下一次。
 - 所有播放都經過靜音／主音量檢查，`M`／`-`／`=` 鍵行為不變。
 - 新音效檔若載入失敗（檔缺失）只會印警告、不影響其他音效，遊戲可繼續執行。
+- **池化節流（v0.4）**：`audio_play()`／`audio_play_pitched()` 內部已做節流——同一音效 0.15s 內重複觸發會被跳過（不中斷前一次播放）。game-logic **無需**自行節流；Combo 連吃直接呼叫即可。
+
+### BGM 狀態音量（v0.4，供 feat/game-logic）
+
+BGM 音量隨遊戲狀態變化，由 game-logic 在**狀態切換時**呼叫 `audio_set_bgm_state()`；
+實際音量與淡出由 `audio_update()`（每幀）自動套用，game-logic 不需每幀呼叫。
+
+| 遊戲狀態 | 應呼叫 | BGM 行為 |
+|----------|--------|----------|
+| `GAME_STATE_PLAYING`（未暫停） | `audio_set_bgm_state(BGM_STATE_PLAYING);` | 100% 音量、循環 |
+| 暫停中（`g->paused == true`） | `audio_set_bgm_state(BGM_STATE_DUCKED);` | 降至 40% |
+| `GAME_STATE_MENU` / `GAME_STATE_SELECT` | `audio_set_bgm_state(BGM_STATE_DUCKED);` | 40% 音量 |
+| `GAME_STATE_GAME_OVER` | `audio_set_bgm_state(BGM_STATE_FADE_OUT);` | 淡出 0.5s 後停止、不再自動循環 |
+
+- 從 `BGM_STATE_FADE_OUT` 切回其他狀態（例如 GAME_OVER → 選魚 → 開始）會**自動恢復** BGM 循環。
+- 重複呼叫相同狀態為無操作，可安全地在每幀或狀態切換時呼叫。
+- 靜音（`M`）與主音量（`-`／`=`）仍全域生效，與 BGM 狀態音量疊乘。
+- 查詢目前狀態：`audio_get_bgm_state()`。
 
 ## 相關檔案
 - `include/audio.h` / `src/audio.c` — 音效抽象層（raylib Audio 封裝）
@@ -41,8 +60,8 @@
 - [x] `UnloadSound` 釋放資源
 - [x] 音量控制（`-` / `=`）與靜音切換（`M`）
 - [x] BGM 循環播放（`audio_update()` 每幀偵測）
-- [ ] 音效池化（同時多個同類音效時重疊播放）
-- [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
+- [x] 音效池化（v0.4：同一音效 0.15s 節流，Combo 連吃不互相中斷）
+- [x] 依遊戲狀態調整 BGM 音量（v0.4：`audio_set_bgm_state()`，GAME_OVER 淡出 0.5s 後停止）
 
 ## 負責人
 （組員姓名）
