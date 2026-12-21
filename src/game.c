@@ -3,8 +3,9 @@
  * 分支：feat/game-logic
  *
  * v0.3 關卡制設計（2026-12）：
- *   - 每關 60 秒；關內新增分數 ≥ 目標分數即「通過」，時間到才結算
- *   - 通過 → 進入下一關（分數、魚、難度延續）；未通過 → 本輪結束回選魚
+ *   - 每關 60 秒；關內新增分數 ≥ 目標分數即「通過」
+ *   - 達標立即進入下一關（分數、魚、難度延續），不必等時間耗盡
+ *   - 時間到仍未達標 → 本輪結束回選魚
  *   - 分數跨關累計，最高分即時持久化到 highscore.txt
  *   - 難度來源：關卡參數（競爭魚數量／速度），食物生成固定 1.5 秒
  */
@@ -149,25 +150,10 @@ void game_start_run(Game *g)
     game_reset_combo(g);
 }
 
-/* 時間到：結算本關（通過 → 下一關；未通過 → 遊戲結束） */
-static void end_level(Game *g)
+/* 進入下一關：分數與魚延續，時間重置，顯示橫幅提示。
+ * 呼叫前必須已確認「達標且未達最高關」。 */
+static void advance_level(Game *g)
 {
-    bool reached = (g->score - g->levelStartScore) >= g->targetScore;
-
-    if (!reached) {
-        /* 未達標：本輪結束，回選魚畫面重新開始 */
-        g->state = GAME_STATE_GAME_OVER;
-        return;
-    }
-
-    if (g->level >= GAME_MAX_LEVEL) {
-        /* 全部 20 關通過！ */
-        g->allCleared = true;
-        g->state = GAME_STATE_GAME_OVER;
-        return;
-    }
-
-    /* 進入下一關：分數與魚延續，時間重置，顯示橫幅提示 */
     snprintf(g->banner, sizeof(g->banner), "第 %d 關 通過！", g->level);
     g->bannerTimer = 2.0f;
 
@@ -177,6 +163,34 @@ static void end_level(Game *g)
     g->timeLeft = GAME_DURATION;
     g->elapsed = 0.0f;
     g->spawnTimer = 0.0f;
+}
+
+/* 檢查是否達標：達標即直接進入下一關（或全關卡通過）。
+ * 回傳 true 表示狀態已改變（升級或全破）。
+ * 由 game_update()（時間到）與 game_on_food_eaten()（吃食物瞬間）呼叫。 */
+static bool check_level_clear(Game *g)
+{
+    bool reached = (g->score - g->levelStartScore) >= g->targetScore;
+    if (!reached) return false;
+
+    if (g->level >= GAME_MAX_LEVEL) {
+        /* 全部 20 關通過！ */
+        g->allCleared = true;
+        g->state = GAME_STATE_GAME_OVER;
+        return true;
+    }
+
+    advance_level(g);
+    return true;
+}
+
+/* 時間到：結算本關（達標 → 下一關；未達標 → 遊戲結束） */
+static void end_level(Game *g)
+{
+    if (!check_level_clear(g)) {
+        /* 未達標：本輪結束，回選魚畫面重新開始 */
+        g->state = GAME_STATE_GAME_OVER;
+    }
 }
 
 void game_update(Game *g, float dt)
@@ -194,6 +208,11 @@ void game_update(Game *g, float dt)
     if (g->timeLeft <= 0.0f) {
         g->timeLeft = 0.0f;
         end_level(g);
+    }
+
+    /* 達標立即過關：不必等到時間耗盡（吃食物瞬間也會觸發，見 game_on_food_eaten） */
+    if (g->state == GAME_STATE_PLAYING) {
+        check_level_clear(g);
     }
 }
 
@@ -224,6 +243,9 @@ void game_on_food_eaten(Game *g, int points)
         g->highScore = g->score;
         save_high_score(g->highScore);
     }
+
+    /* 達標立即過關：吃食物瞬間就檢查，不必等時間耗盡 */
+    check_level_clear(g);
 }
 
 bool game_is_new_high_score(const Game *g)
