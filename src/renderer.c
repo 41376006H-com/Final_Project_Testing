@@ -60,11 +60,9 @@ static const char *BOSS_FILES[BOSS_COUNT] = {
     "boss_1.png", "boss_2.png", "boss_3.png", "boss_4.png",
 };
 
-/* 海藻／岩石的固定裝飾位置（x 座標） */
-static const int SEAWEED_X[SEAWEED_COUNT] = {
-    20, 110, 250, 370, 470, 560, 680, 760,
-};
-static const int ROCK_X[ROCK_COUNT] = { 180, 620 };
+/* 註：舊版背景海藻／岩石貼圖位置（SEAWEED_X、ROCK_X）已移除，
+ *     改由程序化海底造景取代；texSeaweed／texRock 貼圖仍保留給
+ *     gameplay 障礙物（renderer_draw_obstacle）使用。 */
 
 /* ===== 背景泡泡（ Renderer 內部狀態，不屬於遊戲邏輯） ===== */
 typedef struct {
@@ -199,6 +197,247 @@ void renderer_end(void)
     EndDrawing();
 }
 
+/* ===== 程序化卡通海底造景（feat/art 延伸更新） =====
+ * 以簡單幾何（圓頭線段、圓角矩形、橢圓）繪製海草、枝狀珊瑚、管狀珊瑚與岩石，
+ * 風格對齊 draw_cute_fish() 卡通魚：圓潤、柔和粉彩、帶陰影與高光。
+ * 全部自給自足，只使用 raylib 5.5 既有的 DrawLineEx／DrawCircle／DrawEllipse／
+ * DrawRectangleRounded，不依賴後方定義的 Helper。 */
+
+/* 前向宣告：mix_color 定義於本檔案後方（卡通魚區段），此處先行宣告供珊瑚使用 */
+static Color mix_color(Color a, Color b, float t);
+
+/* 圓頭線段：兩端補圓circle，讓枝幹接合處圓滑（卡通感） */
+static void coral_stroke(Vector2 a, Vector2 b, float thick, Color col)
+{
+    DrawLineEx(a, b, thick, col);
+    float r = thick * 0.5f;
+    DrawCircle((int)a.x, (int)a.y, r, col);
+    DrawCircle((int)b.x, (int)b.y, r, col);
+}
+
+/* 枝狀珊瑚（紅色系）：主幹向上、隨機左右分岔，深度越深枝條越細、色越亮。
+ * x/baseY＝基部、h＝總高、t＝時間（用於輕微搖曳）、seed＝穩定亂數種子 */
+static void draw_branch_coral(float x, float baseY, float h, float t, float seed,
+                              Color base, Color tip)
+{
+    /* 由基部往上遞迴分岔；角度以「垂直向上」為 0，正負為左右傾斜 */
+    /* 用 seed 決定分岔方向與抖動，確保每叢固定不變（不逐幀跳動） */
+    float sway = sinf(t * 1.2f + seed * 3.0f) * 0.06f;  /* 極輕搖曳 */
+
+    /* 內部遞迴：以列疊實作避免可變參數 */
+    typedef struct { float x, y, ang, len, thick; int depth; } Branch;
+    Branch stack[64];
+    int sp = 0;
+    stack[sp++] = (Branch){ x, baseY, sway, h * 0.42f, h * 0.10f, 4 };
+
+    while (sp > 0) {
+        Branch b = stack[--sp];
+        float ex = b.x + sinf(b.ang) * b.len;
+        float ey = b.y - cosf(b.ang) * b.len;
+        /* 深度對應顏色：深＝base、淺＝tip（以深度比例混合） */
+        float mixT = 1.0f - (float)b.depth / 4.0f;
+        Color col = mix_color(base, tip, mixT);
+        coral_stroke((Vector2){ b.x, b.y }, (Vector2){ ex, ey }, b.thick, col);
+
+        if (b.depth <= 0 || b.len < 5.0f) continue;
+        /* 分岔：左、右兩枝，角度抖動由 seed＋depth 雜湊決定（穩定） */
+        float spread = 0.55f + ((seed * 7.0f + b.depth) - (int)(seed * 7.0f + b.depth)) * 0.2f;
+        float d1 = b.ang - spread, d2 = b.ang + spread;
+        stack[sp++] = (Branch){ ex, ey, d1, b.len * 0.72f, b.thick * 0.72f, b.depth - 1 };
+        stack[sp++] = (Branch){ ex, ey, d2, b.len * 0.68f, b.thick * 0.66f, b.depth - 1 };
+        if (sp > 60) sp = 60;  /* 緩衝 protection */
+    }
+    /* 頂端小圓珠（珊瑚蟲口）：點綴幾顆亮色圓點 */
+    DrawCircle((int)(x + sinf(sway) * h * 0.42f), (int)(baseY - cosf(sway) * h * 0.42f),
+               h * 0.05f, tip);
+}
+
+/* 海草葉片：擺動的水平偏移 lets it sway; 由粗到細的圓頭線段串接 */
+static void draw_seaweed_blade(float x, float baseY, float h, float t, float phase, Color col)
+{
+    int segs = 7;
+    Vector2 prev = { x, baseY };
+    for (int i = 1; i <= segs; i++) {
+        float f  = (float)i / (float)segs;
+        float yy = baseY - h * f;
+        /* 偏移：隨高度增大、並隨時間搖曳 */
+        float xx = x + sinf(f * 2.4f + phase + t * 1.6f) * (h * 0.10f * f);
+        float thick = (h * 0.12f) * (1.0f - f * 0.7f) + 2.0f;
+        coral_stroke(prev, (Vector2){ xx, yy }, thick, col);
+        prev = (Vector2){ xx, yy };
+    }
+}
+
+/* 岩石：數個重疊橢圓＋高光，呈石堆感 */
+static void draw_rock_pile(float x, float baseY, float w, Color base, Color light)
+{
+    /* 主石 */
+    DrawEllipse((int)x, (int)(baseY - w * 0.30f), (int)(w * 0.5f), (int)(w * 0.34f), base);
+    /* 左側小石 */
+    DrawEllipse((int)(x - w * 0.42f), (int)(baseY - w * 0.18f),
+                (int)(w * 0.30f), (int)(w * 0.22f), base);
+    /* 右側小石 */
+    DrawEllipse((int)(x + w * 0.44f), (int)(baseY - w * 0.16f),
+                (int)(w * 0.26f), (int)(w * 0.18f), base);
+    /* 高光（左上方受光） */
+    DrawEllipse((int)(x - w * 0.12f), (int)(baseY - w * 0.40f),
+                (int)(w * 0.20f), (int)(w * 0.12f), light);
+}
+
+/* 小型多彩珊瑚（粉／紫／黃）：矮圓扇＋表面圓點，點綴於大珊瑚旁 */
+static void draw_small_coral(float x, float baseY, float h, Color body, Color dot)
+{
+    /* 扇形本體：略扁的橢圓 */
+    DrawEllipse((int)x, (int)(baseY - h * 0.5f), (int)(h * 0.5f), (int)(h * 0.55f), body);
+    /* 表面點綴：3~4 顆小圓點 */
+    DrawCircle((int)(x - h * 0.18f), (int)(baseY - h * 0.55f), h * 0.10f, dot);
+    DrawCircle((int)(x + h * 0.16f), (int)(baseY - h * 0.40f), h * 0.09f, dot);
+    DrawCircle((int)(x + h * 0.02f), (int)(baseY - h * 0.70f), h * 0.08f, dot);
+}
+
+/* 原創菠蘿風小屋：僅借用「水果小屋」的generic概念，門窗配置、紋理與葉冠
+ * 均為原創安排，刻意與既有動畫住家的具體表達不同，以降低版權風險。
+ * x＝中心x、baseY＝沙面基線。風格對齊卡通魚：圓潤、柔和粉彩。 */
+static void draw_pineapple_house(float x, float baseY)
+{
+    const float bw = 84.0f;               /* 果身寬 */
+    const float bh = 104.0f;              /* 果身高 */
+    float cx = x;
+    float rx = bw * 0.5f, ry = bh * 0.5f;
+    float cy = baseY - bh * 0.5f + 6.0f;  /* 果身中心：底部略沒入沙 */
+
+    Color body   = { 242, 146, 74, 255 };   /* 暖橙果身 */
+    Color bodySh = { 210, 112, 54, 255 };   /* 暗橙：紋理與底部陰影 */
+    Color bodyHi = { 252, 196, 138, 255 };  /* 亮橙：高光 */
+    Color leafA  = { 74, 168, 96, 255 };
+    Color leafB  = { 52, 138, 80, 255 };
+    Color doorD  = { 66, 116, 168, 255 };   /* 深藍：門框／舷窗環 */
+    Color doorC  = { 100, 160, 210, 255 };  /* 藍：門板 */
+    Color glass  = { 196, 228, 246, 255 };  /* 淺藍：玻璃 */
+
+    /* --- 頂部葉冠：5 片錐形圓葉扇形散開（圓點由粗到細串成） --- */
+    {
+        float lx = cx, ly = baseY - bh + 12.0f;  /* 葉基略藏於果身頂端內 */
+        static const float ang[5] = { -0.85f, -0.42f, 0.0f, 0.42f, 0.85f };
+        static const float len[5] = { 34.0f, 48.0f, 56.0f, 48.0f, 34.0f };
+        for (int i = 0; i < 5; i++) {
+            Color lc = (i % 2 == 0) ? leafA : leafB;
+            float dx = sinf(ang[i]), dy = -cosf(ang[i]);  /* 向上為 0，正負左右傾 */
+            int steps = 7;
+            for (int s = 0; s <= steps; s++) {
+                float f = (float)s / (float)steps;
+                float r = 6.5f * (1.0f - f) + 1.5f;  /* 由粗到細 */
+                DrawCircle((int)(lx + dx * len[i] * f),
+                           (int)(ly + dy * len[i] * f - sinf(f * 3.14159f) * 4.0f),
+                           (int)r, lc);
+            }
+        }
+    }
+
+    /* --- 果身：先畫暗色陰影橢圓再蓋亮色，底緣露出一圈深色 --- */
+    DrawEllipse((int)cx, (int)(cy + 6.0f), (int)rx, (int)ry, bodySh);
+    DrawEllipse((int)cx, (int)cy, (int)rx, (int)ry, body);
+
+    /* --- 菱格紋理：交錯點陣上的小×-mark，限於果身內部 --- */
+    for (int row = -3; row <= 3; row++) {
+        float off = (row & 1) ? 9.0f : 0.0f;  /* 奇偶行交錯成菱格排列 */
+        for (int col = -2; col <= 2; col++) {
+            float px = cx + col * 18.0f + off - 4.5f;
+            float py = cy + row * 15.0f;
+            float nx = (px - cx) / rx, ny = (py - cy) / ry;
+            if (nx * nx + ny * ny <= 0.68f) {
+                float d = 4.5f;
+                DrawLineEx((Vector2){ px - d, py - d }, (Vector2){ px + d, py + d }, 2.5f, bodySh);
+                DrawLineEx((Vector2){ px - d, py + d }, (Vector2){ px + d, py - d }, 2.5f, bodySh);
+            }
+        }
+    }
+
+    /* --- 左上高光：小直橢圓模擬光澤 --- */
+    DrawEllipse((int)(cx - rx * 0.45f), (int)(cy - ry * 0.40f), 7, 12, bodyHi);
+
+    /* --- 側面圓舷窗（僅一個，位於果身左上） --- */
+    {
+        float wx = cx - 20.0f, wy = cy - 16.0f;
+        DrawCircle((int)wx, (int)wy, 9, doorD);
+        DrawCircle((int)wx, (int)wy, 6, glass);
+        DrawCircle((int)(wx - 2), (int)(wy - 2), 2, WHITE);  /* 玻璃小反光 */
+    }
+
+    /* --- 門：圓角拱門板＋門上小圓窗＋門把 --- */
+    {
+        float dw = 26.0f, dh = 40.0f;
+        float dx = cx - dw * 0.5f, dy = baseY - dh + 4.0f;  /* 底部略沒入沙 */
+        DrawRectangleRounded((Rectangle){ dx - 2.5f, dy - 2.5f, dw + 5.0f, dh + 5.0f },
+                             0.42f, 14, doorD);
+        DrawRectangleRounded((Rectangle){ dx, dy, dw, dh }, 0.40f, 14, doorC);
+        DrawCircle((int)cx, (int)(dy + 11.0f), 5.5f, doorD);   /* 門上小圓窗 */
+        DrawCircle((int)cx, (int)(dy + 11.0f), 3.5f, glass);
+        DrawCircle((int)(cx + 8.0f), (int)(dy + 26.0f), 2.5f,  /* 門把 */
+                   (Color){ 250, 210, 90, 255 });
+    }
+
+    /* --- 門腳兩側小花：4 瓣小圓花點綴 --- */
+    for (int side = -1; side <= 1; side += 2) {
+        float fx = cx + side * 26.0f, fy = baseY - 3.0f;
+        for (int p = 0; p < 4; p++) {
+            float pa = (float)p * 1.5708f + 0.7854f;
+            DrawCircle((int)(fx + cosf(pa) * 3.5f), (int)(fy + sinf(pa) * 3.5f), 3.2f,
+                       (Color){ 236, 120, 160, 255 });
+        }
+        DrawCircle((int)fx, (int)fy, 2.4f, (Color){ 250, 210, 90, 255 });
+    }
+}
+
+/* 組合海底造景：左側紅枝珊瑚＋小珊瑚、中側石堆＋菠蘿小屋、
+ * 右側綠海草叢。baseY＝沙面（呼叫端傳入），t＝時間。 */
+static void draw_seabed_decor(float width, float baseY, float t)
+{
+    (void)width;
+    float sandH = 50.0f;  /* 裝飾基線略高於沙面，讓底部沒入沙中 */
+
+    /* --- 左側：紅色枝狀珊瑚（兩叢，高低錯落）＋ 粉／紫小珊瑚 --- */
+    draw_branch_coral(55.0f,  baseY, 150.0f, t, 0.37f,
+                      (Color){ 178, 52, 60, 255 }, (Color){ 235, 110, 110, 255 });
+    draw_branch_coral(120.0f, baseY, 100.0f, t, 0.71f,
+                      (Color){ 160, 46, 70, 255 }, (Color){ 220, 96, 120, 255 });
+    draw_small_coral(185.0f, baseY, 46.0f,
+                     (Color){ 236, 120, 160, 255 }, (Color){ 255, 200, 220, 255 });
+    draw_small_coral(150.0f, baseY, 34.0f,
+                     (Color){ 150, 110, 210, 255 }, (Color){ 210, 180, 250, 255 });
+
+    /* --- 中側：岩石堆（原橙色管狀珊瑚已移除） --- */
+    draw_rock_pile(300.0f, baseY, 120.0f,
+                   (Color){ 96, 88, 84, 255 }, (Color){ 150, 140, 130, 255 });
+    draw_small_coral(470.0f, baseY, 30.0f,
+                     (Color){ 250, 210, 90, 255 }, (Color){ 255, 245, 200, 255 });
+
+    /* --- 中右側：原創菠蘿風小屋（海草叢左邊） --- */
+    draw_pineapple_house(550.0f, baseY);
+
+    /* --- 右側：綠色海草叢（5 葉，高低深淺不一）＋ 小紫珊瑚 --- */
+    {
+        Color gA = { 56, 150, 86, 255 };
+        Color gB = { 84, 180, 104, 255 };
+        Color gC = { 40, 120, 70, 255 };
+        draw_seaweed_blade(640.0f, baseY, 170.0f, t, 0.0f, gA);
+        draw_seaweed_blade(675.0f, baseY, 130.0f, t, 1.3f, gB);
+        draw_seaweed_blade(705.0f, baseY, 190.0f, t, 2.6f, gC);
+        draw_seaweed_blade(735.0f, baseY, 150.0f, t, 3.9f, gA);
+        draw_seaweed_blade(765.0f, baseY, 110.0f, t, 5.2f, gB);
+    }
+    draw_small_coral(610.0f, baseY, 32.0f,
+                     (Color){ 160, 110, 200, 255 }, (Color){ 215, 180, 250, 255 });
+
+    /* --- 最上層：灰色岩石堆（壓在珊瑚／海草前面，基線再下沉沒入沙中） --- */
+    draw_rock_pile(180.0f, baseY + 12.0f, 60.0f,
+                   (Color){ 96, 88, 84, 255 }, (Color){ 150, 140, 130, 255 });
+    draw_rock_pile(620.0f, baseY + 12.0f, 60.0f,
+                   (Color){ 96, 88, 84, 255 }, (Color){ 150, 140, 130, 255 });
+
+    (void)sandH;
+}
+
 /* 背景：水漸層、沙底、岩石、海藻（搖曳）、上升泡泡 */
 static void draw_water_background(int width, int height, float dt)
 {
@@ -218,24 +457,11 @@ static void draw_water_background(int width, int height, float dt)
         DrawTexturePro(texSand[i], src, dst, (Vector2){ 0, 0 }, 0.0f, WHITE);
     }
 
-    /* 岩石：坐在沙上 */
-    for (int i = 0; i < ROCK_COUNT; i++) {
-        if (texRock[i].id == 0) continue;
-        Rectangle src = { 0, 0, 64, 64 };
-        Rectangle dst = { (float)ROCK_X[i], (float)(height - SAND_TILE - 30), 64, 64 };
-        DrawTexturePro(texRock[i], src, dst, (Vector2){ 0, 0 }, 0.0f, WHITE);
-    }
+    /* 程序化卡通海底造景：海草＋多色珊瑚＋岩石（基線略沒入沙面） */
+    draw_seabed_decor((float)width, (float)(height - SAND_TILE + 6.0f), GetTime());
 
-    /* 海藻：以底部為軸心輕微搖曳 */
-    float t = GetTime();
-    for (int i = 0; i < SEAWEED_COUNT; i++) {
-        if (texSeaweed[i].id == 0) continue;
-        float angle = sinf(t * 1.5f + (float)i * 0.9f) * 4.0f * DEG2RAD;
-        Rectangle src = { 0, 0, 64, 64 };
-        Rectangle dst = { (float)SEAWEED_X[i], (float)(height - SAND_TILE - 40), 64, 64 };
-        DrawTexturePro(texSeaweed[i], src, dst,
-                       (Vector2){ 32, 60 }, angle, WHITE);
-    }
+    /* 岩石：改由程序化 draw_rock_pile() 於 draw_seabed_decor() 繪製
+     * （舊背景岩石貼圖迴圈已移除；texRock 僅保留給 gameplay 障礙物） */
 
     /* 泡泡：上升、到頂後回到底部循環 */
     if (bubblesReady) {
