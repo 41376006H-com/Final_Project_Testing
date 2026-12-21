@@ -2,11 +2,13 @@
  * renderer.c - 繪圖層實作（raylib 封裝）
  * 分支：feat/art
  *
- * 使用 Kenney「Fish Pack」2.0（CC0，見 assets/sprites/LICENSE.txt）：
+ * 背景／Boss 使用 Kenney「Fish Pack」2.0 與原創貼圖（CC0，見 assets/sprites/LICENSE.txt）：
  *   - 背景：水漸層 + 沙底圖塊 + 岩石／海藻裝飾 + 上升泡泡
- *   - 魚：七色魚貼圖，依 vx 正負翻轉朝向，游動時輕微擺動
+ *   - 小魚：程序化繪製的可愛卡通魚（圓身、大眼、柔和粉彩配色；feat/art 延伸更新），
+ *           依朝向翻轉、游動時身體擺動＋搖尾巴
+ *   - Boss：原創 128×128 貼圖（boss_1~4）
  *   - 食物：小顆粒（圓形）
- * 若素材載入失敗，自動退回佔位色塊，確保遊戲仍可執行。
+ * 背景／Boss 素材載入失敗時自動退回佔位色塊，確保遊戲仍可執行。
  */
 #include "renderer.h"
 #include "raylib.h"
@@ -17,28 +19,25 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define FISH_COUNT    7
+#define FISH_SKIN_COUNT 7  /* 魚外觀變體數：前 5 種＝可選魚、後 2 種＝野生魚限定 */
 #define BUBBLE_COUNT  3
 #define SEAWEED_COUNT 8
 #define ROCK_COUNT    2
 #define SAND_COUNT    4
+#define BOSS_COUNT    4    /* Boss 貼圖（feat/art v0.4）：關卡 5/10/15/20 → boss_1~4 */
 #define BG_BUBBLES    12   /* 背景上升泡泡數量 */
 #define SAND_TILE     64   /* 沙塊尺寸（正方形） */
 
 #define FONT_FILE     "assets/fonts/fusion-pixel-12px-proportional-zh_tw.otf"
 #define FONT_BASE_SIZE 16  /* 字型基底尺寸（DrawTextEx 再依需求縮放） */
 
-/* ===== 貼圖控制代碼 ===== */
-static Texture2D texFish[FISH_COUNT];
+/* ===== 貼圖控制代碼（小魚已改程序化繪製，不再使用魚貼圖） ===== */
 static Texture2D texBubble[BUBBLE_COUNT];
 static Texture2D texSeaweed[SEAWEED_COUNT];
 static Texture2D texRock[ROCK_COUNT];
 static Texture2D texSand[SAND_COUNT];
+static Texture2D texBoss[BOSS_COUNT];
 
-static const char *FISH_FILES[FISH_COUNT] = {
-    "fish_blue.png", "fish_orange.png", "fish_green.png",
-    "fish_pink.png", "fish_red.png", "fish_brown.png", "fish_grey.png",
-};
 static const char *BUBBLE_FILES[BUBBLE_COUNT] = {
     "bubble_a.png", "bubble_b.png", "bubble_c.png",
 };
@@ -54,6 +53,11 @@ static const char *ROCK_FILES[ROCK_COUNT] = {
 static const char *SAND_FILES[SAND_COUNT] = {
     "terrain_sand_top_a.png", "terrain_sand_top_b.png",
     "terrain_sand_top_c.png", "terrain_sand_top_d.png",
+};
+/* Boss 貼圖（原創繪製，各 128×128、朝右、透明背景）：
+ * boss_1＝鯊魚(藍青)、boss_2＝鮟鱇(深紫)、boss_3＝鯊魚(灰)、boss_4＝鮟鱇(藍灰) */
+static const char *BOSS_FILES[BOSS_COUNT] = {
+    "boss_1.png", "boss_2.png", "boss_3.png", "boss_4.png",
 };
 
 /* 海藻／岩石的固定裝飾位置（x 座標） */
@@ -123,26 +127,41 @@ static void load_texture(const char *file, Texture2D *out)
     }
 }
 
-/* 魚的顏色索引：以物件池槽位雜湊，同一條魚固定不變色 */
-static int fish_texture_index(const Entity *e)
+/* 魚外觀索引：以物件池槽位雜湊，同一條魚固定不變色 */
+static int fish_skin_index(const Entity *e)
 {
-    return (int)(((uintptr_t)e / sizeof(Entity)) % FISH_COUNT);
+    return (int)(((uintptr_t)e / sizeof(Entity)) % FISH_SKIN_COUNT);
 }
 
-/* ===== 五種可選魚的外觀顏色（與貼圖色調一致；選魚預覽／色塊退回用） ===== */
-#define FISH_COLOR_COUNT 5   /* 應與 GAME_FISH_COUNT 一致 */
-static const Color FISH_COLORS[FISH_COLOR_COUNT] = {
-    {  70, 130, 220, 255 },  /* 0 藍寶 */
-    { 240, 140,  40, 255 },  /* 1 橘焰 */
-    {  80, 190, 110, 255 },  /* 2 翠玉 */
-    { 240, 130, 180, 255 },  /* 3 粉櫻 */
-    { 220,  70,  70, 255 },  /* 4 紅龍 */
+/* ===== 可愛卡通魚外觀（feat/art 延伸更新：程序化繪製，取代 Kenney 魚貼圖） =====
+ * 每種魚皮含四種顏色：body（身）／belly（肚皮）／fin（鰭・尾）／accent（條紋／斑點）。
+ * 一皮＝一種魚（draw_cute_fish 依索引變化體型與花紋，見該函式）：
+ * 前 5 種對應可選魚（與 GAME_FISH_COUNT、FISH_NAMES 一致），
+ * 後 2 種為野生魚限定加色（亮黃、薰衣草紫），增加水下魚群視覺變化。 */
+#define FISH_COLOR_COUNT 5   /* 可選魚數量（應與 GAME_FISH_COUNT 一致） */
+typedef struct {
+    Color body;    /* 身體主色 */
+    Color belly;   /* 肚皮淺色 */
+    Color fin;     /* 鰭／尾／背鰭（略深於身體） */
+    Color accent;  /* 斑點色（spots=true 時使用） */
+    bool  spots;   /* 身上是否有圓斑點 */
+} FishSkin;
+/* 注意：Color 初始值必須寫滿四個值（含 alpha=255）；
+ * 只寫三個會使 a 被零初始化為 0 → 全透明、圖形完全invisible */
+static const FishSkin FISH_SKINS[FISH_SKIN_COUNT] = {
+    { {  92, 152, 236, 255 }, { 180, 212, 250, 255 }, {  60, 112, 198, 255 }, { 255, 255, 255, 255 }, false }, /* 0 藍波波（標準圓身） */
+    { { 245, 150,  60, 255 }, { 252, 205, 140, 255 }, { 210, 110,  35, 255 }, { 255, 255, 255, 255 }, false }, /* 1 圓橘（天使魚） */
+    { {  90, 196, 120, 255 }, { 185, 232, 190, 255 }, {  58, 150,  88, 255 }, { 255, 255, 255, 255 }, false }, /* 2 翠玉（小丑魚直紋） */
+    { { 243, 140, 185, 255 }, { 252, 200, 222, 255 }, { 214,  95, 145, 255 }, { 255, 255, 255, 255 }, false }, /* 3 粉圓（圓盤魚） */
+    { { 228,  84,  84, 255 }, { 248, 170, 160, 255 }, { 185,  55,  60, 255 }, { 255, 255, 255, 255 }, false }, /* 4 紅龍（獅子魚） */
+    { { 250, 205,  95, 255 }, { 253, 232, 160, 255 }, { 222, 165,  50, 255 }, { 255, 255, 255, 255 }, true  }, /* 5 亮黃（刺Tail魚，野生限定） */
+    { { 175, 140, 235, 255 }, { 215, 198, 250, 255 }, { 135, 100, 200, 255 }, { 255, 255, 255, 255 }, false }, /* 6 薰衣草（孔雀魚，野生限定） */
 };
 
 Color renderer_get_fish_color(int skinId)
 {
     if (skinId < 0 || skinId >= FISH_COLOR_COUNT) skinId = 0;
-    return FISH_COLORS[skinId];
+    return FISH_SKINS[skinId].body;
 }
 
 void renderer_init(int width, int height, const char *title)
@@ -151,11 +170,11 @@ void renderer_init(int width, int height, const char *title)
     InitAudioDevice();
     SetTargetFPS(60);
 
-    for (int i = 0; i < FISH_COUNT; i++)    load_texture(FISH_FILES[i], &texFish[i]);
     for (int i = 0; i < BUBBLE_COUNT; i++)  load_texture(BUBBLE_FILES[i], &texBubble[i]);
     for (int i = 0; i < SEAWEED_COUNT; i++) load_texture(SEAWEED_FILES[i], &texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    load_texture(ROCK_FILES[i], &texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    load_texture(SAND_FILES[i], &texSand[i]);
+    for (int i = 0; i < BOSS_COUNT; i++)    load_texture(BOSS_FILES[i], &texBoss[i]);
 
     load_ui_font();
 
@@ -241,11 +260,263 @@ void renderer_draw_background(void)
     draw_water_background(GetScreenWidth(), GetScreenHeight(), GetFrameTime());
 }
 
-/* 魚：貼圖 + 依 vx 翻轉 + 游動擺動；Boss 為深紅佔位色塊 */
+/* ===== 可愛卡通魚：程序化繪製（feat/art 延伸更新，取代 Kenney 魚貼圖） =====
+ * 風格：圓潤身體＋大眼＋柔和粉彩＋小鰭尾（參考可愛卡通魚插畫）。
+ * 所有幾何以 size（繪製全長像素）等比縮放；魚預設朝右，
+ * angle＝身體擺動旋轉（徑向，繞中心）、phase＝動畫相位（每隻魚不同步）。 */
+
+/* 將偏移 (dx, dy) 繞 (ox, oy) 旋轉 ang 徑度後，傳回螢幕座標 */
+static Vector2 rot_point(float ox, float oy, float ang, float dx, float dy)
+{
+    float ca = cosf(ang), sa = sinf(ang);
+    return (Vector2){ ox + dx * ca - dy * sa, oy + dx * sa + dy * ca };
+}
+
+/* 繞向自動修正的 DrawTriangle：實證（Intel UHD／OpenGL 3.3）此環境預設
+ * 啟用背面剔除，只有「視覺逆時針」（叉積 ≤ 0）的三角形會繪製；水平鏡射
+ * （朝左）會翻轉繞向，故不寫死頂點順序，改為計算叉積、必要時交換 b/c */
+static void draw_tri_fixed(Vector2 a, Vector2 b, Vector2 c, Color col)
+{
+    float cross = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+    if (cross > 0.0f) { Vector2 t = b; b = c; c = t; }
+    DrawTriangle(a, b, c, col);
+}
+
+/* 旋轉橢圓填充（raylib 5.5 無 DrawEllipsePro，以三角扇自行實作）：
+ * (cx, cy)＝中心、rx/ry＝水平/垂直半徑、ang＝旋轉角（徑度） */
+static void draw_ellipse_rot(float cx, float cy, float rx, float ry,
+                             float ang, Color c)
+{
+    const int seg = 24;
+    Vector2 prev = rot_point(cx, cy, ang, rx, 0.0f);
+    for (int i = 1; i <= seg; i++) {
+        float a = 2.0f * PI * (float)i / (float)seg;
+        Vector2 cur = rot_point(cx, cy, ang, rx * cosf(a), ry * sinf(a));
+        draw_tri_fixed((Vector2){ cx, cy }, cur, prev, c);
+        prev = cur;
+    }
+}
+
+/* 顏色線性混合：t=0 全 a、t=1 全 b（raylib 無 Blend()，自實作；
+ * 用於花紋：如獅子魚深色橫帶＝body 混黑） */
+static Color mix_color(Color a, Color b, float t)
+{
+    if (t < 0.0f) t = 0.0f;
+    if (t > 1.0f) t = 1.0f;
+    Color r;
+    r.r = (unsigned char)(a.r + (b.r - a.r) * t + 0.5f);
+    r.g = (unsigned char)(a.g + (b.g - a.g) * t + 0.5f);
+    r.b = (unsigned char)(a.b + (b.b - a.b) * t + 0.5f);
+    r.a = 255;
+    return r;
+}
+
+/* 繪製一隻卡通魚：(cx, cy)＝身體中心、dir＝朝向（1 右／-1 左）、skin＝FISH_SKINS 索引。
+ * 朝左的實作＝把朝右的幾何水平鏡射：偏移 dx×(-1)、旋轉角×(-1)
+ * （因 M·R(θ)＝R(-θ)·M，M 為水平鏡射矩陣）。
+ * 一皮＝一種魚（同一卡通風格、不同魚種體型與花紋）：
+ * 0 藍波波＝標準圓身、1 圓橘＝天使魚（高身＋燕尾）、2 翠玉＝小丑魚（白直紋）、
+ * 3 粉圓＝圓盤魚（高圓身＋大扇尾）、4 紅龍＝獅子魚（長身＋橫帶＋背棘＋底鬚）、
+ * 5 亮黃＝刺Tail魚（圓身＋扇尾）、6 薰衣草＝孔雀魚（小身＋大扇尾＋彩斑）。 */
+static void draw_cute_fish(float cx, float cy, float size,
+                           float angle, int dir, float phase, int skin)
+{
+    const FishSkin *s = &FISH_SKINS[skin % FISH_SKIN_COUNT];
+    int idx = skin % FISH_SKIN_COUNT;
+
+    /* 魚種體型：一般魚皆為扁長型（rx > ry）；圓盤魚例外（高圓身） */
+    float rx = size * 0.38f;   /* 身體水平半徑 */
+    float ry = size * 0.27f;   /* 身體垂直半徑 */
+    switch (idx) {
+    case 1:  rx = size * 0.33f; ry = size * 0.31f; break;  /* 天使魚：高身 */
+    case 2:  rx = size * 0.41f; ry = size * 0.24f; break;  /* 小丑魚：扁長身 */
+    case 3:  rx = size * 0.33f; ry = size * 0.33f; break;  /* 圓盤魚：高圓身 */
+    case 4:  rx = size * 0.43f; ry = size * 0.23f; break;  /* 獅子魚：長形身 */
+    case 5:  rx = size * 0.37f; ry = size * 0.30f; break;  /* 刺Tail魚：圓身 */
+    case 6:  rx = size * 0.31f; ry = size * 0.24f; break;  /* 孔雀魚：小身 */
+    default: break;
+    }
+
+    float t  = (float)GetTime();
+    float m  = (dir < 0) ? -1.0f : 1.0f;  /* 水平鏡射係數 */
+
+    /* 身體局部偏移 → 螢幕座標（繞中心旋轉；朝左時一併鏡射） */
+#define FP(dx, dy) rot_point(cx, cy, angle * m, (dx) * m, (dy))
+
+    /* 尾：自尾柄向後展開的三角，繞尾柄擺動（搖尾巴）。
+     * 長度／展開以「身體自身的 rx、ry」為基準（尾長約 0.8～1.15 倍體長半徑、
+     * 展開約 0.68～0.95 倍身體半徑），確保尾巴與身體比例協調、不致過大。
+     * 圓盤魚／孔雀魚＝扇尾（稍大）；天使魚＝燕尾（中央分岔） */
+    float wag = sinf(t * 7.0f + phase) * 0.25f;
+    float tailLen, tailSpread;
+    switch (idx) {
+    case 1:  tailLen = rx * 1.15f; tailSpread = ry * 0.75f; break;  /* 天使魚：燕尾 */
+    case 2:  tailLen = rx * 0.80f; tailSpread = ry * 0.68f; break;  /* 小丑魚：扁身小尾 */
+    case 3:  tailLen = rx * 1.15f; tailSpread = ry * 0.95f; break;  /* 圓盤魚：扇尾 */
+    case 4:  tailLen = rx * 0.80f; tailSpread = ry * 0.70f; break;  /* 獅子魚 */
+    case 6:  tailLen = rx * 1.10f; tailSpread = ry * 0.95f; break;  /* 孔雀魚：扇尾 */
+    default: tailLen = rx * 0.90f; tailSpread = ry * 0.75f; break;  /* 標準圓身／刺Tail魚 */
+    }
+    Vector2 tailBase = FP(-rx * 0.62f, 0.0f);
+    if (idx == 1) {
+        /* 天使魚燕尾：兩片三角形，尾緣中央向內凹 */
+        Vector2 mid = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * 0.45f * m, 0.0f);
+        Vector2 top = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * m, -tailSpread * 1.15f);
+        Vector2 bot = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                -tailLen * m,  tailSpread * 1.15f);
+        draw_tri_fixed(tailBase, top, mid, s->fin);
+        draw_tri_fixed(tailBase, mid, bot, s->fin);
+    } else {
+        Vector2 tailTop = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                    -tailLen * m, -tailSpread);
+        Vector2 tailBot = rot_point(tailBase.x, tailBase.y, (angle + wag) * m,
+                                    -tailLen * m,  tailSpread);
+        draw_tri_fixed(tailBase, tailTop, tailBot, s->fin);
+    }
+
+    /* 背鰭：頭頂後方小三角（先畫，被身體蓋住根部）。
+     * 天使魚＝中高背鰭；圓盤魚＝矮寬背鰭；刺Tail魚＝高背鰭；獅子魚＝背棘 */
+    if (idx == 1) {
+        draw_tri_fixed(FP(rx * 0.15f, -ry * 0.75f),
+                       FP(-rx * 0.40f, -ry * 0.75f),
+                       FP(-rx * 0.12f, -ry * 1.50f), s->fin);
+    } else if (idx == 3) {
+        draw_tri_fixed(FP(rx * 0.20f, -ry * 0.85f),
+                       FP(-rx * 0.45f, -ry * 0.85f),
+                       FP(-rx * 0.10f, -ry * 1.35f), s->fin);
+    } else if (idx == 5) {
+        draw_tri_fixed(FP(rx * 0.15f, -ry * 0.80f),
+                       FP(-rx * 0.40f, -ry * 0.80f),
+                       FP(-rx * 0.05f, -ry * 1.90f), s->fin);
+    } else if (idx == 4) {
+        /* 獅子魚：三根背棘（細長三角） */
+        for (int i = 0; i < 3; i++) {
+            float bx = rx * (0.15f - 0.22f * i);
+            draw_tri_fixed(FP(bx, -ry * 0.75f),
+                           FP(bx - rx * 0.16f, -ry * 0.75f),
+                           FP(bx - rx * 0.06f, -ry * 1.75f), s->fin);
+        }
+    } else {
+        draw_tri_fixed(FP(rx * 0.08f, -ry * 0.80f),
+                       FP(-rx * 0.32f, -ry * 1.45f),
+                       FP(-rx * 0.38f, -ry * 0.70f),
+                       s->fin);
+    }
+
+    /* 身體：圓潤橢圓 */
+    draw_ellipse_rot(cx, cy, rx, ry, angle * m, s->body);
+
+    /* 肚皮：下半部淺色橢圓（完全包在身體內） */
+    Vector2 bellyC = FP(rx * 0.06f, ry * 0.30f);
+    draw_ellipse_rot(bellyC.x, bellyC.y, rx * 0.72f, ry * 0.60f,
+                     angle * m, s->belly);
+
+    /* 花紋（依魚種；同一卡通風格下的魚種辨識特徵） */
+    if (idx == 2) {
+        /* 小丑魚：三道白色直紋（小丑魚特徵） */
+        for (int i = -1; i <= 1; i++) {
+            Vector2 sp = FP(rx * 0.38f * i, 0.0f);
+            draw_ellipse_rot(sp.x, sp.y, size * 0.050f, ry * 0.85f,
+                             angle * m, WHITE);
+        }
+    } else if (idx == 4) {
+        /* 獅子魚：深色橫帶紋（三條） */
+        for (int i = 0; i < 3; i++) {
+            Vector2 sp = FP(rx * (-0.30f + 0.30f * i), 0.0f);
+            draw_ellipse_rot(sp.x, sp.y, size * 0.040f, ry * 0.80f,
+                             angle * m, mix_color(s->body, BLACK, 0.30f));
+        }
+    } else if (idx == 6) {
+        /* 孔雀魚：身側彩色斑點（三色交替） */
+        Color spots[3] = { s->accent, s->belly, s->fin };
+        for (int i = 0; i < 3; i++) {
+            DrawCircleV(FP(rx * (-0.30f + 0.32f * i),
+                           ry * (-0.20f + 0.30f * (i % 2))),
+                        size * 0.050f, spots[i]);
+        }
+    } else if (idx == 0) {
+        /* 藍波波：背部兩顆圓斑（標準圓身魚的簡單花紋） */
+        DrawCircleV(FP(-rx * 0.15f, -ry * 0.35f), size * 0.045f,
+                    mix_color(s->body, WHITE, 0.55f));
+        DrawCircleV(FP(-rx * 0.42f, -ry * 0.05f), size * 0.040f,
+                    mix_color(s->body, WHITE, 0.55f));
+    } else if (s->spots) {
+        /* 刺Tail魚（idx 5）：背部三顆小圓斑 */
+        DrawCircleV(FP(-rx * 0.22f, -ry * 0.38f), size * 0.045f, s->accent);
+        DrawCircleV(FP(-rx * 0.02f, -ry * 0.52f), size * 0.038f, s->accent);
+        DrawCircleV(FP(-rx * 0.40f, -ry * 0.08f), size * 0.040f, s->accent);
+    }
+
+    /* 胸鰭：身體側下方小橢圓，輕輕拍動（角度擺動）。
+     * 孔雀魚＝較大胸鰭；獅子魚無側邊胸鰭（保持流線造型） */
+    if (idx != 4) {
+        float finFlap = sinf(t * 7.0f + phase + 1.0f) * 0.35f;
+        float pecRx = size * 0.105f, pecRy = size * 0.065f;
+        if (idx == 6) { pecRx *= 1.4f; pecRy *= 1.2f; }   /* 孔雀魚 */
+        Vector2 finC = FP(rx * 0.02f, ry * 0.34f);
+        draw_ellipse_rot(finC.x, finC.y, pecRx, pecRy,
+                         (angle + 0.6f + finFlap) * m, s->fin);
+    }
+
+    /* 底鬚（獅子魚特有）：下巴垂下兩條細線 */
+    if (idx == 4) {
+        for (int i = -1; i <= 1; i += 2) {
+            DrawLineEx(FP(rx * 0.55f, ry * 0.45f),
+                       FP(rx * (0.55f + i * 0.10f), ry * 1.15f),
+                       size * 0.025f, s->fin);
+        }
+    }
+
+    /* 大眼睛：眼白＋瞳孔＋高光（卡通風關鍵） */
+    Vector2 eyeC  = FP(rx * 0.52f, -ry * 0.28f);
+    Vector2 pupil = FP(rx * 0.58f, -ry * 0.22f);
+    DrawCircleV(eyeC, size * 0.115f, WHITE);
+    DrawCircleV(pupil, size * 0.062f, (Color){ 40, 40, 55, 255 });
+    DrawCircleV(FP(rx * 0.50f, -ry * 0.38f), size * 0.026f, WHITE);
+
+    /* 微笑：兩段短線組成的弧（不用貼圖也能畫出曲線感） */
+    Color mouthC = (Color){ 60, 50, 55, 255 };
+    DrawLineEx(FP(rx * 0.76f, ry * 0.04f), FP(rx * 0.83f, ry * 0.13f), 2.0f, mouthC);
+    DrawLineEx(FP(rx * 0.83f, ry * 0.13f), FP(rx * 0.90f, ry * 0.03f), 2.0f, mouthC);
+
+    /* 腮紅：半透明粉紅小圓（可愛感） */
+    DrawCircleV(FP(rx * 0.60f, ry * 0.20f), size * 0.050f,
+                (Color){ 255, 140, 150, 110 });
+
+#undef FP
+}
+
+/* 魚：程序化卡通繪製（小魚）＋ Boss 專用貼圖；
+ * Boss：skinId 存 Boss 編號（由 spawn_boss 設定），貼圖缺失時退回深紅佔位色塊 */
 static void draw_fish(const Entity *e)
 {
-    /* Boss：深紅色佔位色塊（等美術團隊貼圖） */
+    /* Boss：專用貼圖（feat/art v0.4）。skinId＝Boss 編號：
+     * 關卡 5→boss_1、10→boss_2、15→boss_3、20→boss_4（由 main.c spawn_boss 設定） */
     if (e->isBoss) {
+        int bidx = e->skinId;
+        if (bidx >= 0 && bidx < BOSS_COUNT && texBoss[bidx].id != 0) {
+            float cx = e->x + e->width / 2.0f;
+            float cy = e->y + e->height / 2.0f;
+            /* 體型 ×2：一般魚繪製 56px → Boss 約 112px（碰撞盒 80×40；
+             * 繪製略大於碰撞盒，與一般魚相同慣例） */
+            float size = 112.0f;
+            /* 游動擺動：Boss 大而笨重，擺動較慢、幅度較小 */
+            float angle = sinf(GetTime() * 3.0f + (float)bidx * 2.3f) * 4.0f * DEG2RAD;
+            Rectangle src = { 0, 0, 128, 128 };
+            /* DrawTexturePro 語義（raylib 5.5 原始碼）：origin 點被放置在 (dst.x, dst.y)，
+             * 且 origin 不隨 dest/source 比例縮放 → dst={cx,cy}＋origin={size/2,size/2}
+             * 才能把貼圖中心置於 (cx,cy)，旋轉軸也落在視覺中心 */
+            Rectangle dst = { cx, cy, size, size };
+            /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號。
+             * 注意：負 dest.width 不會翻轉（raylib 會正規化為正值），只有負 source.width 會 */
+            int dir = (e->facing != 0) ? e->facing : (e->vx < 0 ? -1 : 1);
+            if (dir < 0) src.width = -src.width;  /* 朝左時水平翻轉 */
+            DrawTexturePro(texBoss[bidx], src, dst, (Vector2){ size / 2.0f, size / 2.0f }, angle, WHITE);
+            return;
+        }
+        /* 貼圖缺失退回：深紅佔位色塊 */
         DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height,
                       (Color){ 130, 25, 25, 255 });
         DrawRectangleLines((int)e->x, (int)e->y, (int)e->width, (int)e->height,
@@ -253,44 +524,35 @@ static void draw_fish(const Entity *e)
         return;
     }
 
-    /* 貼圖索引：玩家魚用所選外觀（skinId），其他魚用槽位雜湊 */
+    /* 外觀索引：玩家魚用所選魚皮（skinId 0~4），
+     * 野生魚用槽位雜湊挑 7 種魚皮變體（同一條魚固定不變色） */
     int idx;
-    if (e->skinId >= 0 && e->skinId < FISH_COUNT) {
+    if (e->skinId >= 0 && e->skinId < FISH_COLOR_COUNT) {
         idx = e->skinId;
     } else {
-        idx = fish_texture_index(e);
-    }
-
-    if (texFish[idx].id == 0) {  /* 素材不足：退回色塊（用魚色） */
-        Color c = renderer_get_fish_color(e->skinId >= 0 ? e->skinId
-                                                         : idx % FISH_COLOR_COUNT);
-        DrawRectangle((int)e->x, (int)e->y, (int)e->width, (int)e->height, c);
-        return;
+        idx = fish_skin_index(e);
     }
 
     float cx = e->x + e->width / 2.0f;
     float cy = e->y + e->height / 2.0f;
-    float size = 56.0f;  /* 貼圖略大於碰撞盒，看起來較自然 */
+    /* 體型 56→66（×1.18）：卡通風圓潤飽滿，略大於舊貼圖、更大於碰撞盒 40×20 */
+    float size = 66.0f;
 
-    /* 游動動畫：繞中心輕微擺動，相位由槽位決定（每條魚不同步） */
+    /* 游動動畫：繞中心輕微擺動，相位由魚皮＋槽位決定（每條魚不同步） */
     float phase = (float)(idx * 1.7f + ((uintptr_t)e / sizeof(Entity)) % 13);
     float angle = sinf(GetTime() * 5.0f + phase) * 5.0f * DEG2RAD;
 
-    Rectangle src = { 0, 0, 64, 64 };
-    Rectangle dst = { cx - size / 2.0f, cy - size / 2.0f, size, size };
-    /* 朝向翻轉：facing 已設定（≠0）時優先；否則退回 vx 符號（行為不變） */
+    /* 朝向：facing 已設定（≠0）時優先；否則退回 vx 符號。
+     * 翻轉由 draw_cute_fish 內部鏡射幾何達成（見該函式註解） */
     int dir = (e->facing != 0) ? e->facing : (e->vx < 0 ? -1 : 1);
-    if (dir < 0) dst.width = -dst.width;  /* 朝左時水平翻轉 */
-
-    /* 旋轉原點＝貼圖中心，擺動才不會偏移 */
-    DrawTexturePro(texFish[idx], src, dst, (Vector2){ 32, 32 }, angle, WHITE);
+    draw_cute_fish(cx, cy, size, angle, dir, phase, idx);
 
     /* 玩家魚標記：頭頂上方的黃色向下三角形 */
     if (e->isPlayer) {
-        DrawTriangle((Vector2){ cx, e->y - 22.0f },
-                     (Vector2){ cx - 8.0f, e->y - 34.0f },
-                     (Vector2){ cx + 8.0f, e->y - 34.0f },
-                     (Color){ 255, 220, 80, 255 });
+        draw_tri_fixed((Vector2){ cx, e->y - 22.0f },
+                       (Vector2){ cx - 8.0f, e->y - 34.0f },
+                       (Vector2){ cx + 8.0f, e->y - 34.0f },
+                       (Color){ 255, 220, 80, 255 });
     }
 }
 
@@ -333,6 +595,75 @@ static void draw_food(const Entity *e)
     }
 }
 
+/*
+ * 選魚畫面預覽（feat/art 延伸更新）：繪製與遊戲內相同的小魚（程序化卡通魚）。
+ * (cx, cy)＝預覽中心、size＝繪製全長；擺動相位依 skinId 而異，
+ * 五張預覽卡不同步。skinId 超出範圍時視為 0。
+ */
+void renderer_draw_fish_preview(int skinId, float cx, float cy, float size)
+{
+    if (skinId < 0 || skinId >= FISH_COLOR_COUNT) skinId = 0;
+
+    /* 游動擺動：繞中心輕微旋轉，相位每隻魚不同（預覽恆朝右） */
+    float phase = (float)skinId * 1.3f;
+    float angle = sinf(GetTime() * 4.0f + phase) * 6.0f * DEG2RAD;
+    draw_cute_fish(cx, cy, size, angle, 1, phase, skinId);
+}
+
+/*
+ * 障礙物繪製（feat/art v0.4）：type 0＝岩石、1＝海草、2＝氣泡柱；
+ * (x, y, w, h) 為障礙物 bounding box，尺寸依 SPRINT 第五節表格：
+ * 岩石 60×60、海草 40×100、氣泡柱 30×80。
+ * 重用背景層既有 Kenney 素材；貼圖選擇以位置雜湊（同一障礙物外觀固定）。
+ * 注意：ENTITY_OBSTACLE 型別由 feat/entities 提供；該分支合併後由
+ * renderer_draw_entity() 接 ENTITY_OBSTACLE 呼叫本函式（見 docs/SPRINT_v0.4.md）。
+ * 素材缺失時退回佔位色塊（灰＝岩石、綠＝海草、淡藍＝氣泡柱）。
+ */
+void renderer_draw_obstacle(int type, float x, float y, float w, float h)
+{
+    Rectangle src = { 0, 0, 64, 64 };
+    int pick = (int)(x * 7.0f + y * 13.0f);  /* 位置雜湊：外觀固定不閃爍 */
+
+    switch (type) {
+    case 0: { /* 岩石：直接繪製於 bounding box */
+        int i = (pick % ROCK_COUNT + ROCK_COUNT) % ROCK_COUNT;
+        if (texRock[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 120, 120, 125, 255 });
+            return;
+        }
+        Rectangle dst = { x, y, w, h };
+        DrawTexturePro(texRock[i], src, dst, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        break;
+    }
+    case 1: { /* 海草：以底部為軸心搖曳 */
+        int i = (pick % SEAWEED_COUNT + SEAWEED_COUNT) % SEAWEED_COUNT;
+        if (texSeaweed[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 60, 150, 80, 255 });
+            return;
+        }
+        /* 以底部中心為軸搖曳：origin 被放置在 (dst.x, dst.y) 且不隨比例縮放 →
+         * dst={x+w/2, y+h}（底部中心）、origin={w/2, h}（視覺底部中心） */
+        float angle = sinf(GetTime() * 1.5f + x * 0.02f) * 5.0f * DEG2RAD;
+        Rectangle dst = { x + w / 2.0f, y + h, w, h };
+        DrawTexturePro(texSeaweed[i], src, dst, (Vector2){ w / 2.0f, h }, angle, WHITE);
+        break;
+    }
+    case 2: { /* 氣泡柱：上下兩段泡泡貼圖堆疊 */
+        int i = (pick % BUBBLE_COUNT + BUBBLE_COUNT) % BUBBLE_COUNT;
+        if (texBubble[i].id == 0) {
+            DrawRectangle((int)x, (int)y, (int)w, (int)h, (Color){ 160, 210, 240, 180 });
+            return;
+        }
+        Rectangle dstBot = { x, y + h / 2.0f, w, h / 2.0f };
+        Rectangle dstTop = { x, y, w, h / 2.0f };
+        DrawTexturePro(texBubble[i], src, dstBot, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        DrawTexturePro(texBubble[i], src, dstTop, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        break;
+    }
+    default: break;  /* 未知型別：不繪製 */
+    }
+}
+
 void renderer_draw_entity(const Entity *e)
 {
     if (!e->active) return;
@@ -354,9 +685,8 @@ void renderer_draw_text(const char *text, int x, int y, int fontSize, int r, int
     }
 }
 
-void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b)
+void renderer_draw_text_centered_at(const char *text, int centerX, int y, int fontSize, int r, int g, int b)
 {
-    Color color = (Color){ r, g, b, 255 };
     int textWidth;
 
     if (uiFontReady) {
@@ -366,8 +696,13 @@ void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, i
         textWidth = MeasureText(text, fontSize);
     }
 
-    int x = (GetScreenWidth() - textWidth) / 2;
+    int x = centerX - textWidth / 2;
     renderer_draw_text(text, x, y, fontSize, r, g, b);
+}
+
+void renderer_draw_text_centered(const char *text, int y, int fontSize, int r, int g, int b)
+{
+    renderer_draw_text_centered_at(text, GetScreenWidth() / 2, y, fontSize, r, g, b);
 }
 
 /* ===== 飄字系統（feat/art v0.3）===== */
@@ -505,11 +840,11 @@ void renderer_draw_bubble_particles(void)
 
 void renderer_close(void)
 {
-    for (int i = 0; i < FISH_COUNT; i++)    if (texFish[i].id)    UnloadTexture(texFish[i]);
     for (int i = 0; i < BUBBLE_COUNT; i++)  if (texBubble[i].id)  UnloadTexture(texBubble[i]);
     for (int i = 0; i < SEAWEED_COUNT; i++) if (texSeaweed[i].id) UnloadTexture(texSeaweed[i]);
     for (int i = 0; i < ROCK_COUNT; i++)    if (texRock[i].id)    UnloadTexture(texRock[i]);
     for (int i = 0; i < SAND_COUNT; i++)    if (texSand[i].id)    UnloadTexture(texSand[i]);
+    for (int i = 0; i < BOSS_COUNT; i++)    if (texBoss[i].id)    UnloadTexture(texBoss[i]);
 
     if (uiFontReady) UnloadFont(uiFont);
 
