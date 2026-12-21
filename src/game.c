@@ -40,6 +40,10 @@ int game_level_target(int level)
 
 int game_level_opponents(int level)
 {
+    /* Boss 關（5/10/15/20）只留 Boss 魚：競爭魚數量歸零，
+     * 讓 Boss 成為場上唯一的 AI 威脅（v0.4 新規則）。 */
+    if (game_is_boss_level(level)) return 0;
+
     /* 開關競爭魚數量（v0.3 修正）：3 + 關卡/2，曲線較平緩
      * （第 1 關 3 尾、第 3 關 4 尾、第 20 關 13 尾）。
      * 原公式 4 + 關卡搭配「每 10 秒補 1 尾」的機制會越積越多，

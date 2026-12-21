@@ -49,6 +49,8 @@ static const char *FISH_NAMES[GAME_FISH_COUNT] = {
 
 /* 特殊食物基礎分數（金食物；× Combo 倍數） */
 #define GOLD_FOOD_POINTS    50
+/* 彩虹飼料分數（v0.4：每顆固定 100 分，不乘 Combo） */
+#define RAINBOW_FOOD_POINTS 100
 
 /* 海流漂移（修飾詞）：水平漂移幅度與角速度 */
 #define DRIFT_AMPER         40.0f   /* 海流最大水平位移（像素/秒） */
@@ -128,14 +130,18 @@ static void start_run_fish(EntityPool *pool, const Game *game)
 /*
  * 關卡切換時同步魚群（分數與魚延續，不重置物件池）：
  *   - 競爭魚補到本關數量（3 + 關卡/2）
- *   - Boss 關確保場上有一隻 Boss
+ *   - Boss 關確保場上有一隻 Boss，並移除其他競爭魚（只留 Boss）
  */
 static void sync_level_fish(EntityPool *pool, const Game *game)
 {
-    int need = game_level_opponents(game->level) - count_fish(pool, false);
-    for (int i = 0; i < need; i++) spawn_opponent(pool, game->level);
-
     if (game_is_boss_level(game->level)) {
+        /* Boss 關：移除所有非 Boss、非玩家的魚（只留 Boss 與玩家魚） */
+        for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+            Entity *e = &pool->items[i];
+            if (!e->active || e->type != ENTITY_FISH) continue;
+            if (e->isPlayer || e->isBoss) continue;
+            entity_pool_free(pool, i);
+        }
         bool hasBoss = false;
         for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
             if (pool->items[i].active && pool->items[i].isBoss) {
@@ -144,7 +150,11 @@ static void sync_level_fish(EntityPool *pool, const Game *game)
             }
         }
         if (!hasBoss) spawn_boss(pool, game->level);
+        return;
     }
+
+    int need = game_level_opponents(game->level) - count_fish(pool, false);
+    for (int i = 0; i < need; i++) spawn_opponent(pool, game->level);
 }
 
 /*
@@ -381,9 +391,10 @@ static bool mouth_hits_food(const Entity *fish, const Entity *food)
 }
 
 /*
- * 玩家吃到食物（v0.3）：依食物種類計分、套用 Combo 與特殊效果。
- *   一般／彩虹：SCORE_PER_FOOD × Combo 倍數，吃食物音高隨 Combo 升調
+ * 玩家吃到食物（v0.4）：依食物種類計分、套用 Combo 與特殊效果。
+ *   一般：      SCORE_PER_FOOD × Combo 倍數，吃食物音高隨 Combo 升調
  *   金食物：    GOLD_FOOD_POINTS × Combo 倍數，清脆鈴聲
+ *   彩虹飼料：  每顆固定 RAINBOW_FOOD_POINTS（100）分，不乘 Combo
  *   毒食物：    Combo 中斷 −20 分，低嗚音效，玩家魚減速 POISON_SLOW_TIME 秒
  * 飄字與泡泡在食物被吃的位置產生（計分回饋）。
  */
@@ -406,7 +417,14 @@ static void handle_player_eat(Game *g, Entity *p, int foodType, float fx, float 
         renderer_spawn_float_text("-20", fx, fy, (Color){ 170, 90, 220, 255 }, 22);
         break;
 
-    default:  /* 一般／彩虹食物：基礎分 × Combo */
+    case 3:   /* 彩虹飼料：每顆固定 100 分（不乘 Combo，v0.4） */
+        points = RAINBOW_FOOD_POINTS;
+        audio_play_pitched(SOUND_EAT, audio_combo_pitch(g->combo));
+        renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,
+                                  (Color){ 255, 100, 200, 255 }, 24);
+        break;
+
+    default:  /* 一般食物：基礎分 × Combo */
         points = SCORE_PER_FOOD * game_combo_tick(g);
         audio_play_pitched(SOUND_EAT, audio_combo_pitch(g->combo));
         renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,
