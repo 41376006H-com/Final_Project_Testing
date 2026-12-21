@@ -11,6 +11,7 @@
  * v0.3 第二輪（2026-12）：
  *   - 暫停功能（P／ESC，僅 PLAYING 有效）
  *   - 倒數警示（最後 10 秒計時變紅）
+ *   - 達標立即過關：分數達標的瞬間直接進入下一關，不必等時間耗盡
  */
 #ifndef GAME_H
 #define GAME_H
@@ -19,7 +20,7 @@
 
 /* ===== 常數 ===== */
 #define GAME_MAX_LEVEL     20     /* 關卡總數 */
-#define GAME_FISH_COUNT    5      /* 可選魚數量（對應五種貼圖） */
+#define GAME_FISH_COUNT    5      /* 可選魚數量（對應五種魚皮外觀） */
 #define GAME_DURATION      60.0f  /* 每關時間（秒） */
 #define SCORE_PER_FOOD     10     /* 每顆食物基礎分數（× Combo 倍數） */
 

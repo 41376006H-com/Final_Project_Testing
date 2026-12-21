@@ -3,17 +3,16 @@
 ## 分支任務
 負責**遊戲邏輯**：狀態機、計分、計時、主迴圈。
 
-## 🎯 v0.3 衝刺任務（2026-12-17，細節與參數見 `docs/SPRINT_v0.3.md`）
+## 🎯 v0.4 衝刺任務（2026-12-19，細節與參數見 `docs/SPRINT_v0.4.md`）
 
-- [ ] **食物生成深度**：y 隨機 [0, 450]（3/4 畫面高），x 不變；間隔維持 1.5s
-- [ ] **Combo 系統**：2.0s 內連續吃 → 倍數累加上限 ×5；得分＝10×倍數；僅玩家計分；HUD 顯示倍數（呼叫 art 飄字）
-- [ ] **特殊食物規則**：金 8%（+50×倍數）、毒 10%（−20 分＋1.2s 減速）、彩虹 4%（`attractAll` 全場瘋搶）；使用 entities 的 `foodType`／`attractAll` 欄位
-- [ ] **關卡修飾詞**：第 3 關起每關一個，循環「海流漂移 → 食物高速下沉 ×1.8 → 對手加速 speedMul+30%」
-- [ ] **Boss 重設計**：`speedMul` 0.7（變慢）、體型 ×2（吃食物範圍大）、仍不計分
-- [ ] 新中文 UI 字串（Combo、修飾詞名稱）——字形由 feat/art 自動產生腳本保證
+- [ ] **障礙物接線**：呼叫 entities 的障礙物生成與碰撞；HUD 顯示關卡修飾詞＋障礙物狀態（若有）
+- [ ] **玩家撞擊回饋**：**已定案：撞障礙物中斷 Combo、分數不清零**；搭配 art 飄字與 audio 音效
+- [ ] **AI 魚與障礙物**：確認 AI 魚會繞行（依賴 entities 感知擴充），必要時調整感知半徑
+- [ ] **接線 art／audio 新 API**：選魚預覽貼圖、Boss 貼圖、玩家標記、BGM 音量、音效池化—all 由本分支接呼叫點
+- [ ] **新中文 UI 字串**：照 v0.3 模式新增，字形靠 art 腳本
 
-**Acceptance**：獨立編譯通過；食物不再全生成於頂緣；Combo 與特殊食物可玩；Boss 明顯變慢變大。
-⚠️ 本輪工作基于第二輪 `f70021b` 繼續；依賴 feat/entities 的 `entity.h` 新欄位與 feat/art 的字型腳本（合併順序見 `docs/SPRINT_v0.3.md`）。
+**Acceptance**：獨立編譯通過；障礙物可玩（躲、繞、撞擊回饋）；各系統接線完成。
+⚠️ 本輪依賴最多：entities（障礙物型別）→ art（貼圖）→ audio（API）全部先合併（順序見 `docs/SPRINT_v0.4.md`）。
 
 ## 相關檔案
 - `include/game.h` / `src/game.c` — 遊戲狀態與規則
@@ -37,7 +36,7 @@
 （組員姓名）
 
 ## 工作流程
-1. `git checkout feat/game-logic`
+1. `git fetch origin && git checkout feat/game-logic`（分支已由組長快進到 develop 最新 tip）
 2. 開發、測試（`cmake --build build && ./build/fish_game`）
 3. 完成後更新 `PROJECT_STATUS.md` 自己那段
 4. commit → merge 回 `develop`

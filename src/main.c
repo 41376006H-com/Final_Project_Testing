@@ -30,9 +30,9 @@
 #define SCREEN_WIDTH  800
 #define SCREEN_HEIGHT 600
 
-/* 選魚畫面：五種魚的名稱（佔位用，美術團隊可替換） */
+/* 選魚畫面：五種魚的名稱（使用者於 2026-12 確認，feat/art 延伸更新） */
 static const char *FISH_NAMES[GAME_FISH_COUNT] = {
-    "藍寶", "橘焰", "翠玉", "粉櫻", "紅龍",
+    "藍波波", "圓橘", "翠玉", "粉圓", "紅龍",
 };
 
 /* ===== v0.3 玩法參數（組長確認值，2026-12） ===== */
@@ -49,6 +49,8 @@ static const char *FISH_NAMES[GAME_FISH_COUNT] = {
 
 /* 特殊食物基礎分數（金食物；× Combo 倍數） */
 #define GOLD_FOOD_POINTS    50
+/* 彩虹飼料分數（v0.4：每顆固定 100 分，不乘 Combo） */
+#define RAINBOW_FOOD_POINTS 100
 
 /* 海流漂移（修飾詞）：水平漂移幅度與角速度 */
 #define DRIFT_AMPER         40.0f   /* 海流最大水平位移（像素/秒） */
@@ -93,6 +95,10 @@ static void spawn_boss(EntityPool *pool, int level)
     if (b == NULL) return;
 
     b->isBoss = true;
+    /* Boss 貼圖編號（feat/art v0.4）：關卡 5→boss_1、10→boss_2、15→boss_3、20→boss_4。
+     * 借用 skinId 欄位存編號（renderer 的 isBoss 分支優先處理，不與魚外觀衝突）；
+     * 需知會 entities／game-logic 負責人 */
+    b->skinId = level / 5 - 1;
     b->width  = 40.0f * sizeMul;   /* 一般魚 40×20，v0.3 一律 ×2（80×40） */
     b->height = 20.0f * sizeMul;
     b->speedMul = game_boss_speed_mul(level);   /* 0.7：比對手慢 */
@@ -124,14 +130,18 @@ static void start_run_fish(EntityPool *pool, const Game *game)
 /*
  * 關卡切換時同步魚群（分數與魚延續，不重置物件池）：
  *   - 競爭魚補到本關數量（3 + 關卡/2）
- *   - Boss 關確保場上有一隻 Boss
+ *   - Boss 關確保場上有一隻 Boss，並移除其他競爭魚（只留 Boss）
  */
 static void sync_level_fish(EntityPool *pool, const Game *game)
 {
-    int need = game_level_opponents(game->level) - count_fish(pool, false);
-    for (int i = 0; i < need; i++) spawn_opponent(pool, game->level);
-
     if (game_is_boss_level(game->level)) {
+        /* Boss 關：移除所有非 Boss、非玩家的魚（只留 Boss 與玩家魚） */
+        for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
+            Entity *e = &pool->items[i];
+            if (!e->active || e->type != ENTITY_FISH) continue;
+            if (e->isPlayer || e->isBoss) continue;
+            entity_pool_free(pool, i);
+        }
         bool hasBoss = false;
         for (int i = 0; i < ENTITY_POOL_CAPACITY; i++) {
             if (pool->items[i].active && pool->items[i].isBoss) {
@@ -140,7 +150,11 @@ static void sync_level_fish(EntityPool *pool, const Game *game)
             }
         }
         if (!hasBoss) spawn_boss(pool, game->level);
+        return;
     }
+
+    int need = game_level_opponents(game->level) - count_fish(pool, false);
+    for (int i = 0; i < need; i++) spawn_opponent(pool, game->level);
 }
 
 /*
@@ -264,7 +278,7 @@ static void draw_select(const Game *g)
     renderer_draw_background();
     renderer_draw_text_centered("選擇你的魚", 120, 32, 255, 255, 255);
 
-    /* 五張預覽卡（佔位色塊，等美術團隊貼圖後替換） */
+    /* 五張預覽卡（程序化卡通魚＋游動擺動，feat/art 延伸更新） */
     int cardW = 100, cardH = 120, gap = 30;
     int totalW = GAME_FISH_COUNT * cardW + (GAME_FISH_COUNT - 1) * gap;
     int startX = (SCREEN_WIDTH - totalW) / 2;
@@ -280,13 +294,15 @@ static void draw_select(const Game *g)
         DrawRectangleLinesEx((Rectangle){ (float)cx, (float)y, (float)cardW, (float)cardH },
                              sel ? 3 : 1, sel ? YELLOW : GRAY);
 
-        /* 魚預覽色塊（與 renderer 的魚色一致） */
-        Color fishColor = renderer_get_fish_color(i);
-        DrawRectangle(cx + 20, y + 30, 60, 30, fishColor);
+        /* 魚預覽：與遊戲內相同的程序化卡通魚＋游動擺動動畫
+         * （feat/art 延伸更新 API） */
+        renderer_draw_fish_preview(i, (float)(cx + cardW / 2), (float)(y + 50), 64.0f);
 
-        /* 名稱與編號 */
-        renderer_draw_text_centered(FISH_NAMES[i], y + cardH - 30, 16,
-                                    sel ? 255 : 255, sel ? 215 : 255, sel ? 0 : 255);
+        /* 名稱：繪製在每張卡片正下方、以卡片中心水平置中
+         * （feat/art 延伸更新：原本用全螢幕置中的 API，五個名稱全部
+         *   重疊在畫面中央；改用 centered_at 以卡片中心為基準） */
+        renderer_draw_text_centered_at(FISH_NAMES[i], cx + cardW / 2, y + cardH + 10, 16,
+                                       255, sel ? 215 : 255, sel ? 0 : 255);
     }
 
     renderer_draw_text_centered("← → 選擇　ENTER 開始", 420, 20, 220, 220, 220);
@@ -375,9 +391,10 @@ static bool mouth_hits_food(const Entity *fish, const Entity *food)
 }
 
 /*
- * 玩家吃到食物（v0.3）：依食物種類計分、套用 Combo 與特殊效果。
- *   一般／彩虹：SCORE_PER_FOOD × Combo 倍數，吃食物音高隨 Combo 升調
+ * 玩家吃到食物（v0.4）：依食物種類計分、套用 Combo 與特殊效果。
+ *   一般：      SCORE_PER_FOOD × Combo 倍數，吃食物音高隨 Combo 升調
  *   金食物：    GOLD_FOOD_POINTS × Combo 倍數，清脆鈴聲
+ *   彩虹飼料：  每顆固定 RAINBOW_FOOD_POINTS（100）分，不乘 Combo
  *   毒食物：    Combo 中斷 −20 分，低嗚音效，玩家魚減速 POISON_SLOW_TIME 秒
  * 飄字與泡泡在食物被吃的位置產生（計分回饋）。
  */
@@ -400,7 +417,14 @@ static void handle_player_eat(Game *g, Entity *p, int foodType, float fx, float 
         renderer_spawn_float_text("-20", fx, fy, (Color){ 170, 90, 220, 255 }, 22);
         break;
 
-    default:  /* 一般／彩虹食物：基礎分 × Combo */
+    case 3:   /* 彩虹飼料：每顆固定 100 分（不乘 Combo，v0.4） */
+        points = RAINBOW_FOOD_POINTS;
+        audio_play_pitched(SOUND_EAT, audio_combo_pitch(g->combo));
+        renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,
+                                  (Color){ 255, 100, 200, 255 }, 24);
+        break;
+
+    default:  /* 一般食物：基礎分 × Combo */
         points = SCORE_PER_FOOD * game_combo_tick(g);
         audio_play_pitched(SOUND_EAT, audio_combo_pitch(g->combo));
         renderer_spawn_float_text(TextFormat("+%d", points), fx, fy,

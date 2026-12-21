@@ -11,6 +11,7 @@
 |------|------|------|------|
 | v0.1 | 2026-12-15 | develop | 專案骨架建立：CMake + Raylib、物件系統、遊戲邏輯、繪圖／音效佔位層、主迴圈可執行 |
 | v0.2 | 2026-12-15 | develop → main | 美術貼圖（Kenney Fish Pack）、音效系統（吃食物／水花／BGM＋音量／靜音）、物件池與魚 AI、基礎遊戲邏輯整併 |
+| v0.3 | 2026-12-19 | develop → main | Combo 系統、關卡修正器、Boss 重設計、特殊食物、音效（倒數／暫停／Combo 升調／特殊食物）、AI 感知半徑與下沉深度門檻等玩法修正 |
 
 ---
 
@@ -19,7 +20,14 @@
 ### 🧱 feat/entities（物件系統）
 
 - **負責人**：陳樂祈
-- **目前狀態**：🔨 進行中（v0.3：AI 感知半徑＋特殊食物欄位）
+- **目前狀態**：🔨 進行中（v0.4：障礙物系統；細節與參數見 `docs/SPRINT_v0.4.md`、交接見 `docs/feat-entities.md`）
+- **v0.4 衝刺（2026-12-19，起點＝develop tip，含 v0.3 全部內容）**：
+  - [ ] 障礙物型別：`Entity` 新增 `ENTITY_OBSTACLE`／`obstacleType`（岩石／海草／氣泡柱），沿用 `foodType` precedent
+  - [ ] 碰撞規則：魚撞→減速（×0.4、0.8s）或反彈（速度反向 ×0.5）；不可穿牆、不可卡死；食物穿過障礙物
+  - [ ] 生成規則：每關開始生成（數量 3＋關卡數、上限 10），不隨時間增生
+  - [ ] 物件池：沿用池化機制，確認容量足夠
+  - [ ] AI 感知：魚的 AI 需看到並繞行障礙物（感知半徑沿用 v0.3，不另調）
+  - 範圍：只改 `include/entity.h`、`src/entity.c`（必要時 `src/physics.c`）；繪製屬 feat/art、接線屬 feat/game-logic
 - **⚠️ 重要（feat/game-logic 已改 `Entity` 結構，2026-12，Branch 前務必詳讀 `include/entity.h`）**：
   - `isPlayer`：玩家操控的魚——跳過 AI、滑鼠控制、吃到食物才計分
   - `isBoss`：Boss 魚——體型大、速度快、吃食物不計分
@@ -48,8 +56,8 @@
   - [x] 魚的 AI：追逐最近食物、隨機游動（`entity_update_ai()`）
   - [x] 物件池最佳化（`EntityPool`：free-index stack，spawn／回收 O(1)）
 - **接下來要做**：
-  - 特殊食物效果端（金魚計分、毒魚扣分／迴避）待與 game-logic 負責人協調
-  - 加入更多物件類型（障礙物）
+  - v0.4 障礙物系統（見上方 v0.4 衝刺）
+  - 特殊食物效果端已於 v0.3 由 game-logic 接線完成（計分／迴避）
 
 ### 🎮 feat/game-logic（遊戲邏輯）
 
@@ -78,7 +86,7 @@
 ### 🎨 feat/art（美術／繪圖）
 
 - **負責人**：
-- **目前狀態**：✅ 已合併 `develop`（貼圖版可執行）
+- **目前狀態**：✅ v0.4 完成＋延伸更新（小魚改程序化卡通繪製、7 種熱帶魚各具體型／花紋特徵、選魚畫面顯示魚名稱；Boss 維持貼圖；障礙物繪製 API 已就緒、待 feat/entities 合併）
 - **本次新增**：
   - [x] `renderer.c` 繪圖抽象層（封裝 raylib）
   - [x] 佔位色塊：藍＝水、橘＝魚、黃＝食物
@@ -86,6 +94,19 @@
   - [x] `LoadTexture` + `DrawTexturePro` 取代色塊（素材缺失時自動退回色塊）
   - [x] 魚的游動動畫：七色貼圖、依 `vx` 翻轉朝向、繞中心擺動
   - [x] 背景圖層：水漸層、沙底圖塊、岩石、海藻搖曳、上升泡泡
+- **v0.4 衝刺（2026-12，細節見 `docs/SPRINT_v0.4.md`）**：
+  - [x] 選魚預覽貼圖：`draw_select()` 佔位色塊 → 實際魚貼圖＋游動擺動（`renderer_draw_fish_preview()`）
+  - [x] Boss 貼圖：深紅佔位色塊 → `boss_1~4.png`（關卡 5/10/15/20；繪製約 112px＝一般魚兩倍、含擺動與翻轉；`spawn_boss()` 借用 `skinId` 存 Boss 編號，**跨分支接線需知會 entities／game-logic**）
+  - [x] 玩家魚視覺標記：頭頂黃色向下三角形
+  - [ ] 障礙物繪製：`renderer_draw_obstacle()` API 已就緒（岩石 60×60、海草 40×100、氣泡柱 30×80，重用背景 Kenney 素材）；待 feat/entities 的 `ENTITY_OBSTACLE` 合併後接上
+  - [x] 新中文 UI 字串由 codepoint 腳本自動產生（CMake 建置時自動生成 `font_codepoints.h`）
+- **延伸更新（2026-12-20）**：
+  - [x] 小魚美術改**程序化卡通繪製**（圓潤身體＋大眼＋腮紅＋微笑、柔和粉彩），取代 Kenney 魚貼圖；選魚預覽與遊戲內魚共用同一繪製函式、視覺一致
+  - [x] FishSkin 魚皮表 7 種（5 種可選＋2 種野生限定：亮黃／薰衣草），含 body／belly／fin／accent 四色
+  - [x] **一皮＝一種熱帶魚**（同卡通風格、不同體型與花紋）：0 藍波波＝標準圓身＋圓斑、1 圓橘＝天使魚（高身＋燕尾）、2 翠玉＝小丑魚（白直紋）、3 粉圓＝圓盤魚（高圓身＋大扇尾）、4 紅龍＝獅子魚（長身＋橫帶＋背棘＋底鬚、無側鰭）、5 亮黃＝刺Tail魚（圓身＋扇尾＋圓斑）、6 薰衣草＝孔雀魚（小身＋大扇尾＋彩斑）
+  - [x] 魚身略大（繪製 56 → 66px）；朝左鏡射幾何（兩方向皆完整）；搖尾／胸鰭拍動每隻魚相位不同步
+  - [x] **選魚畫面魚名稱**（使用者確認）：藍波波、圓橘、翠玉、粉圓、紅龍；各名稱顯示於所屬卡片正下方置中——修復 `renderer_draw_text_centered()` 全螢幕置中導致五個名稱重疊在畫面中央的 bug（新增 `renderer_draw_text_centered_at()`）；並修正 CMake `font_codepoints.h` 的 DEPENDS（原只依賴產生腳本，新增中文字串時字型表不會重新產生）
+  - [x] 修復兩個繪圖 bug：背面剔除繞向（新增 `draw_tri_fixed()` 自動修正，鏡射安全）＋ Color alpha 零初始化（初始值必須寫滿四值，否則全透明）
 - **接下來要做**：
   - ~~本機建置驗證~~（已完成：`cmake -B build` ＋ `cmake --build build` 通過）
   - ~~中文字型支援~~（已由 feat/game-logic 引入像素風中文字型解決，見上）
@@ -94,7 +115,7 @@
 ### 🔊 feat/audio（音效）
 
 - **負責人**：
-- **目前狀態**：✅ v0.3 完成（待 merge 回 develop）
+- **目前狀態**：✅ v0.4 完成（`feat/audio` 領先 develop 1 個 commit `6400a7f`，已推送、待 merge）
 - **v0.2 既有**：
   - [x] 音效素材放入 `assets/audio/`：
     - `eat.wav`：吃食物「卡滋」脆音，**真實錄製**咬薯片（BigSoundBank「Eating potato chips #2」，CC0），以 `tools/trim_wav.c` 裁剪原音 ~8.0s 處大口脆咬、轉 16-bit 並正規化
@@ -112,9 +133,16 @@
   - [x] 特殊食物音：`SOUND_GOLD`（鐘形泛音清脆鈴聲）、`SOUND_POISON`（98Hz 震音低嗚）
   - [x] 新音效以 `tools/gen_audio.c` 合成（固定種子；新函式排在 splash／bgm 之後，既有檔維持位元組一致）
   - [x] 獨立編譯通過；呼叫點（倒數／暫停／Combo／特殊食物）由 feat/game-logic 接線（合併順序 audio 先於 game-logic）
+- **v0.4 新增（2026-12-19，細節見 `docs/SPRINT_v0.4.md`、接線指南見 `docs/feat-audio.md`）**：
+  - [x] 音效池化節流：`audio_play_pitched()` 以「同音效上次播放時間戳」節流，0.15s 內重複觸發跳過，避免 Combo 連吃中斷前一次播放
+  - [x] BGM 狀態 API：`BgmState { BGM_STATE_PLAYING, BGM_STATE_DUCKED, BGM_STATE_FADE_OUT }`＋`audio_set_bgm_state()`／`audio_get_bgm_state()`；`audio_update()` 每幀處理淡出（0.5s）與 ducked 音量（40%）
+  - [x] 保留 v0.3 行為：`audio_set_muted(true)` 停止 BGM、靜音時 `audio_update()` 不重啟 BGM、`audio_play()` 播放前重設音高 1.0
+  - [x] 獨立編譯通過（強制重建、無警告）；啟動測試通過（9 音效載入、音訊裝置初始化、4 秒執行期無錯誤）
+  - [ ] 呼叫點（BGM 狀態切換、撞擊／池化音效）由 feat/game-logic 接線（合併順序 audio 先於 game-logic）
 - **接下來要做**：
-  - [ ] 音效池化（同時多個同類音效時重疊播放）
-  - [ ] 依遊戲狀態調整 BGM 音量（例如 GAME_OVER 時淡出）
+  - [x] 音效池化（節流實作，見上）
+  - [x] 依遊戲狀態調整 BGM 音量（BGM 狀態 API，見上）
+  - [ ] 等待組長 merge 回 `develop`（合併順序 `entities → art → audio → game-logic`）
 
 ---
 
